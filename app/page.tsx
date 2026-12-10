@@ -13,7 +13,7 @@ const steps = [
   {
     number: '1',
     title: 'Describe your AI',
-    body: 'One sentence is enough. "A Cantonese tutor who roasts me" is a complete brief.',
+    body: 'One sentence is enough. "A gym coach who roasts my excuses" or "an Italian chef" - any idea works.',
   },
   {
     number: '2',

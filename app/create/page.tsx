@@ -39,7 +39,7 @@ export default function CreatePage() {
   const router = useRouter();
   const [idea, setIdea] = useState('');
   const [baseModel, setBaseModel] = useState<BaseModel>('Qwen3-1.7B');
-  const [language, setLanguage] = useState<Language>('Cantonese + English');
+  const [language, setLanguage] = useState<Language>('English Only');
   const [personality, setPersonality] = useState<Personality>('Funny');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +136,7 @@ export default function CreatePage() {
             <KeyBanner />
             <TextArea
               label="Describe your AI"
-              placeholder="Make me a Hong Kong Cantonese tutor, funny, roasts me when I'm lazy"
+              placeholder="Describe any AI you want... e.g. a gym coach, an Italian chef, a math tutor for kids"
               value={idea}
               onChange={(value) => setIdea(value)}
               rows={5}

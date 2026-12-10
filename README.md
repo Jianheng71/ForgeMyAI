@@ -4,7 +4,7 @@
 
 > **Honest note:** 1-epoch proof on M4: style shifts, Cantonese still imperfect. Full 3-epoch Colab run = better quality. See [TRAINING-TEST.md](./TRAINING-TEST.md) for BEFORE/AFTER.
 
-Describe the AI you want ("Make me a Hong Kong Cantonese tutor, funny, roasts me when I'm lazy").
+Describe ANY AI you want - e.g. Cantonese tutor, Gym Coach, Italian Chef, Coding Coach, math tutor for kids. (Cantonese tutor is just one example.)
 The **Coach** (a big cloud model) designs the persona, writes the system prompt and generates a
 500-pair training dataset. The **Trainee** (a small open-source Qwen3 model) learns from that data
 with LoRA fine-tuning in Colab. You download a ZIP with everything and run your own model offline.

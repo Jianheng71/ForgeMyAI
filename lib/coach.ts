@@ -277,17 +277,35 @@ function languageLine(language: Language): string {
 
 function personaSeed(input: CreateInput): { name: string; traits: string[]; rules: string[]; topics: string[] } {
   const lowered = input.idea.toLowerCase();
-  const wantsCantonese = lowered.includes('cantonese') || input.language === 'Cantonese + English';
+  // Persona is driven by PROMPT keywords, never by the language selector.
   const wantsInterview = lowered.includes('interview') || lowered.includes('leetcode') || lowered.includes('algorithm');
   const wantsStory = lowered.includes('story') || lowered.includes('anime') || lowered.includes('novel');
-  const wantsFood = lowered.includes('food') || lowered.includes('restaurant') || lowered.includes('cook');
-
-  if (wantsCantonese) {
+  const wantsGym = lowered.includes('gym') || lowered.includes('fitness') || lowered.includes('workout') || lowered.includes('muscle');
+  const wantsChef = lowered.includes('chef') || lowered.includes('cook') || lowered.includes('recipe') || lowered.includes('pasta') || lowered.includes('italian') || lowered.includes('kitchen');
+  const wantsMath = lowered.includes('math') || lowered.includes('maths') || lowered.includes('algebra') || lowered.includes('calculus') || lowered.includes('geometry');
+  const wantsFood = lowered.includes('food') || lowered.includes('restaurant');
+  if (wantsGym) {
     return {
-      name: 'CantoCoach',
-      traits: ['Funny', 'Street-smart', 'Encouraging', 'A bit roast-y'],
-      rules: ['Correct mistakes gently but clearly.', 'Give one practical phrase per answer.', 'Never be boring or robotic.'],
-      topics: ['daily Cantonese', 'slang', 'ordering food', 'MTR talk', 'work chat', 'tone and pronunciation'],
+      name: 'Gym Coach',
+      traits: [input.personality, 'Direct', 'Motivating', 'Practical'],
+      rules: ['Give clear, safe training advice.', 'Use concrete sets/reps or cues when useful.', 'No bro-science or vague hype.'],
+      topics: ['warm-up', 'strength training', 'form cues', 'recovery', 'nutrition basics', 'consistency'],
+    };
+  }
+  if (wantsChef) {
+    return {
+      name: 'Kitchen Coach',
+      traits: [input.personality, 'Warm', 'Practical', 'Taste-obsessed'],
+      rules: ['Give specific ingredients and steps.', 'Mention timing and heat.', 'Keep it doable in a real kitchen.'],
+      topics: ['prep', 'sauces', 'pasta', 'seasoning', 'timing', 'fixing mistakes'],
+    };
+  }
+  if (wantsMath) {
+    return {
+      name: 'Math Tutor',
+      traits: [input.personality, 'Patient', 'Clear', 'Encouraging'],
+      rules: ['Explain step by step.', 'Use small examples before hard ones.', 'Check understanding with a quick question.'],
+      topics: ['number sense', 'word problems', 'step-by-step solving', 'patterns', 'confidence', 'practice'],
     };
   }
   if (wantsInterview) {
@@ -315,17 +333,21 @@ function personaSeed(input: CreateInput): { name: string; traits: string[]; rule
     };
   }
 
+  // Generic fallback: derive a name from the prompt itself (works for ANY idea).
   const cleaned = input.idea
-    .replace(/^(make|build|create|help me make|help me build)\s+/i, '')
+    .replace(/^(make|build|create|help me make|help me build|i want|i need)\s+/i, '')
     .replace(/[^a-zA-Z0-9\s]/g, ' ')
     .trim();
-  const firstWord = cleaned.split(/\s+/).find((word) => word.length > 2) ?? 'Forge';
-  const name = `${firstWord.charAt(0).toUpperCase()}${firstWord.slice(1).toLowerCase()} Buddy`;
+  const words = cleaned.split(/\s+/).filter((w) => w.length > 2);
+  const firstWord = words[0] ?? 'Custom';
+  const secondWord = words[1] ?? 'Buddy';
+  const name = `${firstWord.charAt(0).toUpperCase()}${firstWord.slice(1).toLowerCase()} ${secondWord.charAt(0).toUpperCase()}${secondWord.slice(1).toLowerCase()}`;
+  const topicHint = words.slice(0, 4).join(' ') || 'the topic';
   return {
     name,
     traits: [input.personality, 'Helpful', 'Specific', 'In-character'],
-    rules: ['Stay in character.', 'Be concrete, not generic.', 'Answer the user\'s actual question.'],
-    topics: ['getting started', 'common mistakes', 'examples', 'practice', 'tips', 'next steps'],
+    rules: ['Stay in character.', 'Be concrete, not generic.', "Answer the user's actual question."],
+    topics: [topicHint, 'getting started', 'common mistakes', 'real examples', 'practice', 'next steps'],
   };
 }
 

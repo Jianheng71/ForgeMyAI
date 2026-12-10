@@ -127,7 +127,7 @@ export async function POST(request: Request) {
       : 'Qwen3-1.7B',
     language: LANGUAGES.includes(body.language as Language)
       ? (body.language as Language)
-      : 'Cantonese + English',
+      : 'English Only',
     personality: PERSONALITIES.includes(body.personality as Personality)
       ? (body.personality as Personality)
       : 'Funny',

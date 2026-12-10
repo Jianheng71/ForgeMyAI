@@ -60,7 +60,7 @@ export function parsePackPayload(body: unknown): PackPayload {
     : 'Qwen3-1.7B';
   const language = LANGUAGES.includes(inputRecord.language as Language)
     ? (inputRecord.language as Language)
-    : 'Cantonese + English';
+    : 'English Only';
   const personality = PERSONALITIES.includes(inputRecord.personality as Personality)
     ? (inputRecord.personality as Personality)
     : 'Funny';
