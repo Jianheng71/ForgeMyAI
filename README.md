@@ -2,6 +2,8 @@
 
 **Build your own AI in 30 minutes. No code. Own it forever.**
 
+> **Honest note:** 1-epoch proof on M4: style shifts, Cantonese still imperfect. Full 3-epoch Colab run = better quality. See [TRAINING-TEST.md](./TRAINING-TEST.md) for BEFORE/AFTER.
+
 Describe the AI you want ("Make me a Hong Kong Cantonese tutor, funny, roasts me when I'm lazy").
 The **Coach** (a big cloud model) designs the persona, writes the system prompt and generates a
 500-pair training dataset. The **Trainee** (a small open-source Qwen3 model) learns from that data
@@ -11,12 +13,20 @@ This is **knowledge distillation**: the Teacher generates synthetic data, the St
 
 ## Live demo
 
-- **Vercel (live):** https://flying-ruby-59esdc3.tmp.now
-- **Gallery (ready-made models):** https://flying-ruby-59esdc3.tmp.now/gallery
+- **App:** https://forgemyai.vercel.app
+- **Gallery (ready-made models):** https://forgemyai.vercel.app/gallery
 - **GitHub:** https://github.com/Jianheng71/ForgeMyAI
 - **Training test (real run):** [TRAINING-TEST.md](./TRAINING-TEST.md)
 
-> The Vercel link above is a live temporary deployment of the current build. For a permanent deployment, connect the GitHub repo to Vercel and set `GEMINI_API_KEY`.
+> Replace `https://forgemyai.vercel.app` with your Vercel production domain if it differs.
+
+## Screenshots
+
+![Landing page](./docs/screenshots/landing.jpg)
+
+![Create page](./docs/screenshots/create.jpg)
+
+![Gallery page](./docs/screenshots/gallery.jpg)
 
 ## How it works
 
@@ -70,6 +80,12 @@ Training happens in Colab, not in this app. The notebook exports a GGUF Q4_K_M y
 5. **Gym Bro** — Motivational gym coach, funny (Qwen3-0.6B)
 
 CantoCoach also includes a labeled live demo: it uses a real trained model only when a local Ollama model is connected; otherwise it shows a **Coach simulation** and labels it clearly.
+
+## What this is NOT
+
+- **Not a perfect tutor.** CantoCoach after 1 local epoch still produces imperfect Cantonese and sometimes off phrasing. The full 3-epoch Colab run is the supported quality bar.
+- **Not a ChatGPT replacement.** This fine-tunes small Qwen3 models (0.6B / 1.7B / 4B) for specific personas. It does not run general reasoning workloads.
+- **Not GPU training in the browser.** Training happens in Google Colab (free T4) via the shipped notebook. This app only builds the dataset and packages the files.
 
 ## Training test results
 
