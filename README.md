@@ -59,7 +59,7 @@ The UI shows only the last 4 chars.
 
 | Provider | Env var (server fallback) | Get a key | Default model (editable) |
 |---|---|---|---|
-| Gemini | `GEMINI_API_KEY` | https://aistudio.google.com/apikey | `gemini-2.0-flash` |
+| Gemini | `GEMINI_API_KEY` | https://aistudio.google.com/apikey | `gemini-3.5-flash` |
 | OpenAI | `OPENAI_API_KEY` | https://platform.openai.com/api-keys | `gpt-4o-mini` |
 | Claude | `ANTHROPIC_API_KEY` | https://console.anthropic.com/settings/keys | `claude-sonnet-4-20250514` |
 | DeepSeek | `DEEPSEEK_API_KEY` | https://platform.deepseek.com/api_keys | `deepseek-chat` |
@@ -126,7 +126,7 @@ Colab notebook path (supported): 3 epochs on a free T4 GPU, ~20–30 min for Qwe
 - Next.js 15 (App Router) + TypeScript — Astryx requires React 19; Next 15 is the App Router release that supports it.
 - Tailwind CSS v4
 - [Astryx Design System](https://www.npmjs.com/package/@astryxdesign/core)
-- Google Gemini API (`gemini-2.0-flash` by default, override with `GEMINI_MODEL`)
+- Google Gemini API (`gemini-3.5-flash` by default, override with `GEMINI_MODEL`)
 - JSZip for packaging
 
 ## API routes

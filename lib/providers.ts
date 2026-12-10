@@ -35,7 +35,7 @@ export const PROVIDER_CONFIG: Record<ProviderId, ProviderConfig> = {
   gemini: {
     id: 'gemini',
     label: 'Gemini',
-    defaultModel: 'gemini-2.0-flash',
+    defaultModel: 'gemini-3.5-flash',
     placeholder: 'AIza...',
     keyHint: 'Starts with AIza',
     envVar: 'GEMINI_API_KEY',
