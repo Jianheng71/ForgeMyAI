@@ -12,7 +12,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { VStack } from '@astryxdesign/core/VStack';
 import { KeyBanner } from '@/components/KeyBanner';
-import { readUserKey } from '@/lib/byok';
+import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
 import { makePackId, savePack } from '@/lib/store';
 import { BaseModel, Language, Pack, Personality } from '@/lib/types';
 
@@ -80,13 +80,20 @@ export default function CreatePage() {
     setIsGenerating(true);
     setError(null);
     try {
-      const userKey = readUserKey();
+      const provider = readActiveProvider();
+      const userKey = readProviderKey(provider);
+      const model = readProviderModel(provider);
+      const baseUrl = readCustomBaseUrl();
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          // BYOK: only present when the user saved their own key.
-          ...(userKey ? { 'x-gemini-key': userKey } : {}),
+          'x-coach-provider': provider,
+          ...(model ? { 'x-coach-model': model } : {}),
+          ...(baseUrl ? { 'x-coach-base-url': baseUrl } : {}),
+          ...(userKey ? { 'x-coach-key': userKey } : {}),
+          // backward compat for Gemini
+          ...(provider === 'gemini' && userKey ? { 'x-gemini-key': userKey } : {}),
         },
         body: JSON.stringify({ idea, baseModel, language, personality }),
       });

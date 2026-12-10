@@ -82,7 +82,7 @@ export default function LandingPage() {
           then your small open-source Trainee learns from it in Colab. You keep the model.
         </Text>
         <Text color="secondary" justify="center" type="supporting">
-          BYOK: Use your own free Gemini key. We never see it.
+          BYOK: bring your own key — Gemini, OpenAI, Claude, DeepSeek, OpenRouter, or any OpenAI-compatible API. We never see it.
         </Text>
         <HStack gap={2} wrap="wrap">
           <Button label="Create My AI" variant="primary" size="lg" href="/create" />

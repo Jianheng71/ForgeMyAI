@@ -10,7 +10,12 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
-import { readUserKey } from '@/lib/byok';
+import {
+  readActiveProvider,
+  readCustomBaseUrl,
+  readProviderKey,
+  readProviderModel,
+} from '@/lib/byok';
 import { Persona } from '@/lib/types';
 
 const MAX_USER_MESSAGES = 5;
@@ -41,12 +46,20 @@ export function ChatPreview({ persona }: { persona: Persona }) {
     setError(null);
 
     try {
-      const userKey = readUserKey();
+      const provider = readActiveProvider();
+      const userKey = readProviderKey(provider);
+      const model = readProviderModel(provider);
+      const baseUrl = readCustomBaseUrl();
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(userKey ? { 'x-gemini-key': userKey } : {}),
+          'x-coach-provider': provider,
+          ...(model ? { 'x-coach-model': model } : {}),
+          ...(baseUrl ? { 'x-coach-base-url': baseUrl } : {}),
+          ...(userKey ? { 'x-coach-key': userKey } : {}),
+          // backward compat
+          ...(provider === 'gemini' && userKey ? { 'x-gemini-key': userKey } : {}),
         },
         body: JSON.stringify({ persona, messages: next }),
       });

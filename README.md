@@ -47,31 +47,27 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ### Demo Mode
 
-No `GEMINI_API_KEY`? The app still works: a built-in sample Coach generates the persona, 20 showcase
-Q&As and fills the dataset to 500 rows. Add a key from [aistudio.google.com](https://aistudio.google.com/apikey)
-to `.env` and restart for real Gemini generation.
+No API key at all? The app still works: a built-in sample Coach generates the persona, 20 showcase
+Q&As and fills the dataset to 500 rows. Add a key for any supported provider to get real generation.
 
-## BYOK - Bring Your Own Key
+## BYOK - Any Provider, Any Model
 
-You do not need a server key to get real Coach generation. Paste your own free Gemini key and the
-Coach runs on your quota, not ours.
+Bring your own key for the Coach (the teacher model that writes your training data). Keys stay in
+your browser (`localStorage`), are sent per-request only, never stored on the server, never logged.
+The UI shows only the last 4 chars.
 
-1. **Get a free key** from [AI Studio](https://aistudio.google.com/apikey) (takes ~30 seconds).
-2. **Paste it in the app** - the yellow banner on `/create` opens the key dialog. Hit **Test Key**
-   first if you want proof it works.
-3. **Your key stays in your browser.** It is saved only in `localStorage`
-   (`forgemyai_gemini_key`), sent per-request in the `x-gemini-key` header, never written to a
-   database and never logged. The UI only ever shows the last 4 characters (`AIza...XXXX`).
-4. **Demo Mode still works with no key at all.** No key and no server key = the built-in sample
-   Coach, same as before.
+| Provider | Env var (server fallback) | Get a key | Default model (editable) |
+|---|---|---|---|
+| Gemini | `GEMINI_API_KEY` | https://aistudio.google.com/apikey | `gemini-2.0-flash` |
+| OpenAI | `OPENAI_API_KEY` | https://platform.openai.com/api-keys | `gpt-4o-mini` |
+| Claude | `ANTHROPIC_API_KEY` | https://console.anthropic.com/settings/keys | `claude-sonnet-4-20250514` |
+| DeepSeek | `DEEPSEEK_API_KEY` | https://platform.deepseek.com/api_keys | `deepseek-chat` |
+| OpenRouter | `OPENROUTER_API_KEY` | https://openrouter.ai/keys | `openai/gpt-4o-mini` (any model) |
+| Custom (OpenAI-compatible) | — | your endpoint | you set base URL + model |
 
-Key priority for `/api/generate`:
-
-| Priority | Source | Behaviour |
-| --- | --- | --- |
-| 1 | User key in `x-gemini-key` header | Real Gemini on the user's quota |
-| 2 | Server `GEMINI_API_KEY` | Real Gemini on the project quota |
-| 3 | Neither | Demo Mode (built-in sample Coach) |
+- Pick a provider on **Create**, paste a key, **Test Key**, then generate. You can switch provider without losing your prompt.
+- Fallback order: **your key** (selected provider) → **server env key** for that provider → **Demo Mode**.
+- No key at all? **Demo Mode** still works end to end - no login, no backend required.
 
 If Gemini rejects your key (401/403) the app shows *"Your key is invalid. Check AI Studio or
 remove key to use Demo Mode."* instead of crashing. **Remove Key** clears `localStorage` and drops

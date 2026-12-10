@@ -15,6 +15,7 @@ import { ChatPreview } from '@/components/ChatPreview';
 import { SampleTable } from '@/components/SampleTable';
 import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCounter';
 import { loadPack, savePack } from '@/lib/store';
+import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
 import { Pack, QAPair } from '@/lib/types';
 
 function slugify(name: string): string {
@@ -75,9 +76,20 @@ export default function ResultPage() {
         for (let attempt = 0; attempt < 2 && pairs.length === 0; attempt++) {
           if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000));
           try {
+            const provider = readActiveProvider();
+            const userKey = readProviderKey(provider);
+            const model = readProviderModel(provider);
+            const baseUrl = readCustomBaseUrl();
             const response = await fetch('/api/generate', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-coach-provider': provider,
+                ...(model ? { 'x-coach-model': model } : {}),
+                ...(baseUrl ? { 'x-coach-base-url': baseUrl } : {}),
+                ...(userKey ? { 'x-coach-key': userKey } : {}),
+                ...(provider === 'gemini' && userKey ? { 'x-gemini-key': userKey } : {}),
+              },
               body: JSON.stringify({
                 mode: 'batch',
                 persona: current.persona,

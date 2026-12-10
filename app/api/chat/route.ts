@@ -1,18 +1,30 @@
 import { NextResponse } from 'next/server';
-import { chatAsTrainee, GeminiKeyError } from '@/lib/coach';
+import { chatAsTrainee, CoachKeyError } from '@/lib/coach';
+import { isProviderId, ProviderId } from '@/lib/providers';
 import { asPersona } from '@/lib/payload';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
-  const userKey = request.headers.get('x-gemini-key')?.trim() || undefined;
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
+
+  const provider: ProviderId = isProviderId(request.headers.get('x-coach-provider'))
+    ? (request.headers.get('x-coach-provider') as ProviderId)
+    : request.headers.get('x-gemini-key')?.trim()
+      ? 'gemini'
+      : 'gemini';
+  const userKey =
+    request.headers.get('x-coach-key')?.trim() ||
+    request.headers.get('x-gemini-key')?.trim() ||
+    undefined;
+  const model = request.headers.get('x-coach-model')?.trim() || undefined;
+  const baseUrl = request.headers.get('x-coach-base-url')?.trim() || undefined;
 
   const persona = asPersona(body.persona);
   if (!persona) {
@@ -25,7 +37,6 @@ export async function POST(request: Request) {
       (message): message is { role: 'user' | 'assistant'; content: string } =>
         Boolean(message) &&
         typeof message === 'object' &&
-        (message as { role?: unknown }).role !== undefined &&
         ((message as { role?: unknown }).role === 'user' ||
           (message as { role?: unknown }).role === 'assistant') &&
         typeof (message as { content?: unknown }).content === 'string',
@@ -42,14 +53,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await chatAsTrainee(persona, messages, { userKey });
+    const result = await chatAsTrainee(persona, messages, { userKey, provider, model, baseUrl });
     return NextResponse.json({ reply: result.reply, demoMode: result.demoMode });
   } catch (caught) {
-    if (caught instanceof GeminiKeyError) {
-      return NextResponse.json(
-        { error: caught.message || 'Your key is invalid. Check AI Studio or remove key to use Demo Mode.' },
-        { status: 400 },
-      );
+    if (caught instanceof CoachKeyError) {
+      return NextResponse.json({ error: caught.message }, { status: 400 });
     }
     throw caught;
   }

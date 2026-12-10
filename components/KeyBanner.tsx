@@ -4,63 +4,120 @@ import { useEffect, useState } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Dialog } from '@astryxdesign/core/Dialog';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Link } from '@astryxdesign/core/Link';
+import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
+import { Heading } from '@astryxdesign/core/Heading';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
-import { looksLikeGeminiKey, maskKey, readUserKey, removeUserKey, saveUserKey } from '@/lib/byok';
+import {
+  maskApiKey,
+  readActiveProvider,
+  readCustomBaseUrl,
+  readProviderKey,
+  readProviderModel,
+  removeProviderKey,
+  saveActiveProvider,
+  saveCustomBaseUrl,
+  saveProviderKey,
+  saveProviderModel,
+} from '@/lib/byok';
+import { looksLikeKey, PROVIDER_CONFIG, ProviderId, PROVIDERS } from '@/lib/providers';
 
-const AI_STUDIO_URL = 'https://aistudio.google.com/apikey';
-const INVALID_SHAPE = "That doesn't look like a Gemini key";
-const INVALID_KEY = 'Invalid key';
+const PROVIDER_OPTIONS = PROVIDERS.map((id) => ({
+  value: id,
+  label: PROVIDER_CONFIG[id].label,
+}));
 
 export function KeyBanner() {
-  const [savedKey, setSavedKey] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [fieldStatus, setFieldStatus] = useState<{ type: 'error' | 'success'; message?: string } | undefined>();
+  const [provider, setProvider] = useState<ProviderId>('gemini');
+  const [model, setModel] = useState(PROVIDER_CONFIG.gemini.defaultModel);
+  const [baseUrl, setBaseUrl] = useState('');
+  const [keys, setKeys] = useState<Record<ProviderId, string>>({
+    gemini: '',
+    openai: '',
+    claude: '',
+    deepseek: '',
+    openrouter: '',
+    custom: '',
+  });
+  const [draftKey, setDraftKey] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
   const [isTesting, setIsTesting] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
 
+  // Hydrate from localStorage after mount (server renders the no-key/default state).
   useEffect(() => {
-    // Hydrate from localStorage after mount; the no-key banner is server-rendered.
-    setSavedKey(readUserKey());
+    const active = readActiveProvider();
+    const nextKeys = {} as Record<ProviderId, string>;
+    for (const id of PROVIDERS) nextKeys[id] = readProviderKey(id);
+    setProvider(active);
+    setModel(readProviderModel(active));
+    setBaseUrl(readCustomBaseUrl());
+    setKeys(nextKeys);
+    setDraftKey(nextKeys[active] ?? '');
   }, []);
 
-  function openDialog() {
-    setDraft('');
-    setFieldStatus(undefined);
+  function switchProvider(next: ProviderId) {
+    setProvider(next);
+    setModel(readProviderModel(next));
+    setDraftKey(keys[next] ?? '');
     setFeedback(null);
-    setIsOpen(true);
+    saveActiveProvider(next);
   }
 
-  function closeDialog() {
-    setIsOpen(false);
-    setDraft('');
-    setFieldStatus(undefined);
+  function onModelChange(value: string) {
+    setModel(value);
+    saveProviderModel(provider, value);
+  }
+
+  function onBaseUrlChange(value: string) {
+    setBaseUrl(value);
+    saveCustomBaseUrl(value);
+  }
+
+  function onDraftChange(value: string) {
+    setDraftKey(value);
     setFeedback(null);
   }
 
-  /** Shape check only - the real proof is the Test Key round trip. */
-  function validate(value: string): boolean {
-    if (!looksLikeGeminiKey(value)) {
-      setFieldStatus({ type: 'error', message: INVALID_SHAPE });
-      setFeedback(null);
-      return false;
+  function saveKey() {
+    const trimmed = draftKey.trim();
+    if (!trimmed) {
+      setFeedback({ type: 'error', message: 'Paste an API key first.' });
+      return;
     }
-    setFieldStatus(undefined);
-    return true;
+    if (!looksLikeKey(provider, trimmed)) {
+      setFeedback({ type: 'error', message: `That doesn't look like a ${PROVIDER_CONFIG[provider].label} key.` });
+      return;
+    }
+    if (provider === 'custom' && !baseUrl.trim()) {
+      setFeedback({ type: 'error', message: 'Custom provider needs a Base URL.' });
+      return;
+    }
+    saveProviderKey(provider, trimmed);
+    saveProviderModel(provider, model.trim() || PROVIDER_CONFIG[provider].defaultModel);
+    if (provider === 'custom') saveCustomBaseUrl(baseUrl);
+    setKeys((prev) => ({ ...prev, [provider]: trimmed }));
+    setFeedback({ type: 'success', message: `Saved. Using your ${PROVIDER_CONFIG[provider].label} key for real generation.` });
   }
 
-  /** Test Key always round-trips: the endpoint reports "Invalid key" for bad shapes too. */
-  async function testKey(value: string) {
+  function clearKey() {
+    removeProviderKey(provider);
+    setKeys((prev) => ({ ...prev, [provider]: '' }));
+    setDraftKey('');
+    setFeedback({ type: 'success', message: `${PROVIDER_CONFIG[provider].label} key removed. Demo Mode will be used unless a server key exists.` });
+  }
+
+  async function testKey() {
     if (isTesting) return;
-    const candidate = value.trim();
+    const candidate = draftKey.trim() || keys[provider];
     if (!candidate) {
-      setFeedback({ type: 'error', message: INVALID_KEY });
+      setFeedback({ type: 'error', message: `Invalid key for ${PROVIDER_CONFIG[provider].label}` });
+      return;
+    }
+    if (provider === 'custom' && !baseUrl.trim()) {
+      setFeedback({ type: 'error', message: 'Custom provider needs a Base URL.' });
       return;
     }
     setIsTesting(true);
@@ -69,123 +126,111 @@ export function KeyBanner() {
       const response = await fetch('/api/test-key', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: candidate }),
+        body: JSON.stringify({
+          key: candidate,
+          provider,
+          model: model.trim() || PROVIDER_CONFIG[provider].defaultModel,
+          baseUrl: baseUrl.trim() || undefined,
+        }),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setFeedback({ type: 'error', message: data.error || INVALID_KEY });
+        setFeedback({ type: 'error', message: data.error || `Invalid key for ${PROVIDER_CONFIG[provider].label}` });
         return;
       }
-      setFieldStatus({ type: 'success', message: 'Key works - real Gemini' });
-      setFeedback({ type: 'success', message: 'Key works. Save it to use real Coach generation.' });
+      setFeedback({ type: 'success', message: `Key works — ${PROVIDER_CONFIG[provider].label} (${model.trim() || PROVIDER_CONFIG[provider].defaultModel}).` });
     } catch {
-      setFeedback({ type: 'error', message: 'Could not reach the test endpoint. Try again.' });
+      setFeedback({ type: 'error', message: `Could not reach ${PROVIDER_CONFIG[provider].label}. Try again.` });
     } finally {
       setIsTesting(false);
     }
   }
 
-  function saveKey(value: string) {
-    if (!validate(value)) return;
-    setIsSaving(true);
-    saveUserKey(value);
-    setSavedKey(value.trim());
-    setIsSaving(false);
-    closeDialog();
-  }
-
-  function clearKey() {
-    removeUserKey();
-    setSavedKey('');
-    closeDialog();
-  }
+  const cfg = PROVIDER_CONFIG[provider];
+  const saved = keys[provider];
+  const activeModel = model.trim() || cfg.defaultModel;
 
   return (
-    <>
-      {savedKey ? (
-        <HStack gap={2} hAlign="between" width="100%" wrap="wrap">
-          <Badge variant="success" label={`Using Your Key - Real Gemini · ${maskKey(savedKey)}`} />
-          <HStack gap={2} wrap="wrap">
-            <Button label="Change / Remove Key" variant="secondary" size="sm" onClick={openDialog} />
-          </HStack>
-        </HStack>
-      ) : (
+    <VStack gap={3} width="100%">
+      <HStack gap={2} hAlign="between" width="100%" wrap="wrap">
+        <Heading level={3}>Coach Provider</Heading>
+        {saved ? (
+          <Badge variant="success" label={`Using Your ${cfg.label} Key - ${activeModel} · ${maskApiKey(saved)}`} />
+        ) : (
+          <Badge variant="warning" label={`No ${cfg.label} key - Demo Mode`} />
+        )}
+      </HStack>
+
+      {!saved ? (
         <Banner
           status="warning"
-          title="Add your Gemini API key for real Coach generation (free). Or continue in Demo Mode."
-          description={
-            <Link href={AI_STUDIO_URL} isExternalLink hasUnderline>
-              Get free key from AI Studio
-            </Link>
+          title={
+            provider === 'gemini'
+              ? 'Add your Gemini key for real Coach generation (free). Or continue in Demo Mode.'
+              : `Add your ${cfg.label} key or switch to Gemini / Demo Mode.`
           }
-          endContent={
-            <Button label="Add Key" variant="primary" size="sm" onClick={openDialog} />
+          description={
+            cfg.getKeyUrl ? (
+              <Link href={cfg.getKeyUrl} isExternalLink hasUnderline>
+                Get a {cfg.label} key
+              </Link>
+            ) : (
+              'Use any OpenAI-compatible endpoint (base URL + model + key).'
+            )
           }
         />
-      )}
+      ) : null}
 
-      <Dialog isOpen={isOpen} onOpenChange={(next) => (next ? openDialog() : closeDialog())} width={440} purpose="form">
-        <VStack gap={4} width="100%">
-          <VStack gap={2}>
-            <Text weight="semibold" size="lg">
-              Your Gemini API Key
-            </Text>
-            <Text color="secondary">
-              Your key stays in YOUR browser only. We never save it on our server. Get a free key from{' '}
-              <Link href={AI_STUDIO_URL} isExternalLink hasUnderline>
-                AI Studio
-              </Link>
-              .
-            </Text>
-            {savedKey ? (
-              <Text type="supporting" color="secondary">
-                Saved key: {maskKey(savedKey)}
-              </Text>
-            ) : null}
-          </VStack>
-
+      <HStack gap={3} width="100%" wrap="wrap" vAlign="end">
+        <Selector
+          label="Provider"
+          options={PROVIDER_OPTIONS}
+          value={provider}
+          onChange={(value) => switchProvider(value as ProviderId)}
+          width={260}
+        />
+        <TextInput
+          label="Model"
+          placeholder={cfg.defaultModel || 'model-name'}
+          value={model}
+          onChange={onModelChange}
+          width={320}
+        />
+        {cfg.needsBaseUrl ? (
           <TextInput
-            label="Gemini API key"
-            type="password"
-            placeholder="AIza..."
-            value={draft}
-            onChange={(value) => {
-              setDraft(value);
-              setFieldStatus(undefined);
-              setFeedback(null);
-            }}
-            onEnter={() => saveKey(draft)}
-            autoComplete="off"
-            hasSpellCheck={false}
-            isRequired
-            status={fieldStatus}
-            description={savedKey ? 'Leave empty to keep your current key, or paste a new one to replace it.' : undefined}
+            label="Base URL"
+            placeholder="https://api.example.com/v1"
+            value={baseUrl}
+            onChange={onBaseUrlChange}
+            width={360}
           />
+        ) : null}
+      </HStack>
 
-          {feedback ? (
-            <Text color={feedback.type === 'error' ? 'accent' : 'secondary'} type="supporting">
-              {feedback.message}
-            </Text>
-          ) : null}
+      <HStack gap={2} width="100%" wrap="wrap" vAlign="end">
+        <TextInput
+          label={`${cfg.label} API key`}
+          placeholder={cfg.placeholder}
+          value={draftKey}
+          onChange={onDraftChange}
+          type="password"
+          hasSpellCheck={false}
+          width={420}
+        />
+        <Button label="Save Key" variant="primary" size="sm" onClick={saveKey} />
+        <Button label={isTesting ? 'Testing...' : 'Test Key'} variant="secondary" size="sm" onClick={testKey} isDisabled={isTesting} />
+                {saved ? <Button label="Remove Key" variant="secondary" size="sm" onClick={clearKey} /> : null}
+      </HStack>
 
-          <HStack gap={2} wrap="wrap" width="100%">
-            <Button
-              label="Save Key"
-              variant="primary"
-              isLoading={isSaving}
-              onClick={() => (draft.trim() ? saveKey(draft) : savedKey ? closeDialog() : validate(draft))}
-            />
-            <Button
-              label="Test Key"
-              variant="secondary"
-              isLoading={isTesting}
-              onClick={() => testKey(draft.trim() || savedKey)}
-            />
-            <Button label="Cancel" variant="ghost" onClick={closeDialog} />
-            <Button label="Remove Key" variant="ghost" onClick={clearKey} isDisabled={!savedKey} />
-          </HStack>
-        </VStack>
-      </Dialog>
-    </>
+      <Text color="secondary" type="supporting">
+        Keys stay in this browser (localStorage) and are sent per-request only. Never stored on the server. Never shown in full.
+      </Text>
+
+      {feedback ? (
+        <Text color={feedback.type === 'error' ? 'accent' : 'secondary'} type="supporting">
+          {feedback.message}
+        </Text>
+      ) : null}
+    </VStack>
   );
 }

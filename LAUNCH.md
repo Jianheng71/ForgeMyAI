@@ -15,7 +15,7 @@ Links used in all posts:
 ```
 I built ForgeMyAI: describe an AI, get a 500-row dataset + Colab notebook, train a small Qwen3 you own.
 
-BYOK: bring your own free Gemini key, I pay $0.
+BYOK: bring your own key - Gemini, OpenAI, Claude, DeepSeek, OpenRouter, or any OpenAI-compatible API. I pay $0.
 Live: https://forgemyai.vercel.app
 GitHub: https://github.com/Jianheng71/ForgeMyAI
 1 epoch proof, try 3 epochs in Colab.
@@ -43,7 +43,7 @@ Live Demo: https://forgemyai.vercel.app
 GitHub: https://github.com/Jianheng71/ForgeMyAI
 Training test (real BEFORE/AFTER): https://github.com/Jianheng71/ForgeMyAI/blob/main/TRAINING-TEST.md
 
-BYOK: bring your own free Gemini key, I pay $0. Key stays in your browser localStorage, never on
+BYOK: bring your own key - Gemini, OpenAI, Claude, DeepSeek, OpenRouter, or any OpenAI-compatible API. I pay $0. Key stays in your browser localStorage, never on
 my server. No key at all still works in Demo Mode.
 
 Honest: 1 epoch proof, try 3 epochs in Colab. The 1-epoch local run on M4 shifted the style but
