@@ -9,6 +9,7 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
+import { readUserKey } from '@/lib/byok';
 import { Persona } from '@/lib/types';
 
 const MAX_USER_MESSAGES = 5;
@@ -39,9 +40,13 @@ export function ChatPreview({ persona }: { persona: Persona }) {
     setError(null);
 
     try {
+      const userKey = readUserKey();
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(userKey ? { 'x-gemini-key': userKey } : {}),
+        },
         body: JSON.stringify({ persona, messages: next }),
       });
       const data = await response.json();

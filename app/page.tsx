@@ -81,6 +81,9 @@ export default function LandingPage() {
           Describe the AI you want. A big cloud Coach writes the persona and 500 training examples,
           then your small open-source Trainee learns from it in Colab. You keep the model.
         </Text>
+        <Text color="secondary" justify="center" type="supporting">
+          BYOK: Use your own free Gemini key. We never see it.
+        </Text>
         <HStack gap={2} wrap="wrap">
           <Button label="Create My AI" variant="primary" size="lg" href="/create" />
           <Button label="Browse Gallery" variant="secondary" size="lg" href="/gallery" />

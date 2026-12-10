@@ -11,6 +11,8 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { VStack } from '@astryxdesign/core/VStack';
+import { KeyBanner } from '@/components/KeyBanner';
+import { readUserKey } from '@/lib/byok';
 import { makePackId, savePack } from '@/lib/store';
 import { BaseModel, Language, Pack, Personality } from '@/lib/types';
 
@@ -52,9 +54,14 @@ export default function CreatePage() {
     setIsGenerating(true);
     setError(null);
     try {
+      const userKey = readUserKey();
       const response = await fetch('/api/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          // BYOK: only present when the user saved their own key.
+          ...(userKey ? { 'x-gemini-key': userKey } : {}),
+        },
         body: JSON.stringify({ idea, baseModel, language, personality }),
       });
       const data = await response.json();
@@ -93,6 +100,7 @@ export default function CreatePage() {
       <div className="grid w-full gap-6 lg:grid-cols-[1.15fr_0.85fr]">
         <Card padding={6} elevation="low">
           <VStack gap={5}>
+            <KeyBanner />
             <TextArea
               label="Describe your AI"
               placeholder="Make me a Hong Kong Cantonese tutor, funny, roasts me when I'm lazy"

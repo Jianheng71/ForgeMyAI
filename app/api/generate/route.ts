@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { generateMorePairs, generatePersona } from '@/lib/coach';
+import { GeminiKeyError, generateMorePairs, generatePersona } from '@/lib/coach';
 import { asPersona } from '@/lib/payload';
 import {
   BASE_MODELS,
@@ -14,7 +14,24 @@ import {
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
+const INVALID_KEY_MESSAGE = 'Your key is invalid. Check AI Studio or remove key to use Demo Mode.';
+
+/** BYOK: the user's own key travels per-request in `x-gemini-key`. Never logged, never stored. */
+function userKeyFrom(request: Request): string | undefined {
+  const raw = request.headers.get('x-gemini-key');
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function keyErrorResponse(caught: unknown): NextResponse {
+  if (caught instanceof GeminiKeyError) {
+    return NextResponse.json({ error: caught.message || INVALID_KEY_MESSAGE }, { status: 400 });
+  }
+  return NextResponse.json({ error: INVALID_KEY_MESSAGE }, { status: 400 });
+}
+
 export async function POST(request: Request) {
+  const userKey = userKeyFrom(request);
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -34,8 +51,13 @@ export async function POST(request: Request) {
     const requested = Number(body.count);
     const count = Number.isFinite(requested) ? Math.min(Math.max(Math.floor(requested), 1), 50) : 50;
 
-    const result = await generateMorePairs(persona, existingQuestions, count);
-    return NextResponse.json({ pairs: result.value, demoMode: result.demoMode });
+    try {
+      const result = await generateMorePairs(persona, existingQuestions, count, { userKey });
+      return NextResponse.json({ pairs: result.value, demoMode: result.demoMode });
+    } catch (caught) {
+      if (caught instanceof GeminiKeyError) return keyErrorResponse(caught);
+      return NextResponse.json({ error: 'The Coach could not generate more pairs.' }, { status: 500 });
+    }
   }
 
   // First call: persona + 20 showcase pairs.
@@ -60,11 +82,15 @@ export async function POST(request: Request) {
       : 'Funny',
   };
 
-  const result = await generatePersona(input);
-  return NextResponse.json({
-    persona: result.value,
-    samples: result.value.sample_qa,
-    demoMode: result.demoMode,
-    notice: result.notice,
-  });
+  try {
+    const result = await generatePersona(input, { userKey });
+    return NextResponse.json({
+      persona: result.value,
+      samples: result.value.sample_qa,
+      demoMode: result.demoMode,
+      notice: result.notice,
+    });
+  } catch (caught) {
+    return keyErrorResponse(caught);
+  }
 }

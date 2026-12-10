@@ -51,6 +51,32 @@ No `GEMINI_API_KEY`? The app still works: a built-in sample Coach generates the 
 Q&As and fills the dataset to 500 rows. Add a key from [aistudio.google.com](https://aistudio.google.com/apikey)
 to `.env` and restart for real Gemini generation.
 
+## BYOK - Bring Your Own Key
+
+You do not need a server key to get real Coach generation. Paste your own free Gemini key and the
+Coach runs on your quota, not ours.
+
+1. **Get a free key** from [AI Studio](https://aistudio.google.com/apikey) (takes ~30 seconds).
+2. **Paste it in the app** - the yellow banner on `/create` opens the key dialog. Hit **Test Key**
+   first if you want proof it works.
+3. **Your key stays in your browser.** It is saved only in `localStorage`
+   (`forgemyai_gemini_key`), sent per-request in the `x-gemini-key` header, never written to a
+   database and never logged. The UI only ever shows the last 4 characters (`AIza...XXXX`).
+4. **Demo Mode still works with no key at all.** No key and no server key = the built-in sample
+   Coach, same as before.
+
+Key priority for `/api/generate`:
+
+| Priority | Source | Behaviour |
+| --- | --- | --- |
+| 1 | User key in `x-gemini-key` header | Real Gemini on the user's quota |
+| 2 | Server `GEMINI_API_KEY` | Real Gemini on the project quota |
+| 3 | Neither | Demo Mode (built-in sample Coach) |
+
+If Gemini rejects your key (401/403) the app shows *"Your key is invalid. Check AI Studio or
+remove key to use Demo Mode."* instead of crashing. **Remove Key** clears `localStorage` and drops
+straight back to Demo Mode.
+
 ## The ZIP pack
 
 Every download contains exactly this, with `dataset.jsonl` at 500 rows:
@@ -116,6 +142,7 @@ Colab notebook path (supported): 3 epochs on a free T4 GPU, ~20–30 min for Qwe
 | `/api/chat` | POST | Coach role-plays the Trainee for the 5-message preview |
 | `/api/gallery-download` | GET | Downloads a ready-made gallery ZIP (no Gemini) |
 | `/api/gallery-chat` | POST | CantoCoach demo (real Ollama model if configured, else labeled simulation) |
+| `/api/test-key` | POST | BYOK probe: verifies a user-supplied Gemini key with one tiny call |
 
 There is no database and no auth. Packs live in the browser's `localStorage`.
 

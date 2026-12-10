@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { chatAsTrainee } from '@/lib/coach';
+import { chatAsTrainee, GeminiKeyError } from '@/lib/coach';
 import { asPersona } from '@/lib/payload';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  const userKey = request.headers.get('x-gemini-key')?.trim() || undefined;
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -40,6 +41,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'The preview allows 5 messages. Create a new pack to keep chatting.' }, { status: 429 });
   }
 
-  const result = await chatAsTrainee(persona, messages);
-  return NextResponse.json({ reply: result.reply, demoMode: result.demoMode });
+  try {
+    const result = await chatAsTrainee(persona, messages, { userKey });
+    return NextResponse.json({ reply: result.reply, demoMode: result.demoMode });
+  } catch (caught) {
+    if (caught instanceof GeminiKeyError) {
+      return NextResponse.json(
+        { error: caught.message || 'Your key is invalid. Check AI Studio or remove key to use Demo Mode.' },
+        { status: 400 },
+      );
+    }
+    throw caught;
+  }
 }

@@ -22,8 +22,36 @@ export interface CoachOutput<T> {
   notice?: string;
 }
 
-export function isCoachConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
+/**
+ * Raised only when the USER's own BYOK key is rejected by Gemini (401/403).
+ * The route turns this into a clear, non-crashing message so the user can fix
+ * or remove the key instead of silently getting Demo Mode.
+ */
+export class GeminiKeyError extends Error {
+  constructor(message = 'Your key is invalid. Check AI Studio or remove key to use Demo Mode.') {
+    super(message);
+    this.name = 'GeminiKeyError';
+  }
+}
+
+export interface CoachOptions {
+  /** User-supplied BYOK key from the `x-gemini-key` header. Wins over the server key. */
+  userKey?: string;
+}
+
+/**
+ * Key priority: 1) the user's own key, 2) the server GEMINI_API_KEY, 3) none -> Demo Mode.
+ */
+function resolveApiKey(options?: CoachOptions): { apiKey: string; isUserKey: boolean } {
+  const userKey = options?.userKey?.trim();
+  if (userKey) return { apiKey: userKey, isUserKey: true };
+  const serverKey = process.env.GEMINI_API_KEY?.trim();
+  if (serverKey) return { apiKey: serverKey, isUserKey: false };
+  return { apiKey: '', isUserKey: false };
+}
+
+export function isCoachConfigured(options?: CoachOptions): boolean {
+  return Boolean(resolveApiKey(options).apiKey);
 }
 
 function coachModel(): string {
@@ -40,8 +68,11 @@ interface GeminiCallOptions {
   history?: { role: 'user' | 'assistant'; content: string }[];
 }
 
-async function callGemini(options: GeminiCallOptions): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+async function callGemini(
+  options: GeminiCallOptions,
+  apiKey: string,
+  isUserKey: boolean,
+): Promise<string> {
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not set');
   }
@@ -76,11 +107,27 @@ async function callGemini(options: GeminiCallOptions): Promise<string> {
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     let message = `Gemini API error ${response.status}`;
+    let geminiMessage = '';
     try {
       const parsed = JSON.parse(body);
-      if (parsed?.error?.message) message += `: ${parsed.error.message}`;
+      if (parsed?.error?.message) {
+        geminiMessage = String(parsed.error.message);
+        message += `: ${geminiMessage}`;
+      }
     } catch {
       if (body) message += `: ${body.slice(0, 200)}`;
+    }
+
+    // Gemini reports a bad key as 401/403 OR as a 400 "API key not valid".
+    const looksInvalidKey =
+      response.status === 401 ||
+      response.status === 403 ||
+      /api[ _]key is? not valid|invalid api[ _]key|API_KEY_INVALID/i.test(geminiMessage) ||
+      /API key not valid/i.test(message);
+
+    // A rejected USER key must surface as a fixable error, not a silent fallback.
+    if (isUserKey && looksInvalidKey) {
+      throw new GeminiKeyError();
     }
     throw new Error(message);
   }
@@ -199,8 +246,12 @@ function normalizePersona(raw: unknown, input: CreateInput): Persona {
 }
 
 /** First Coach call: turn the one-liner into a persona + 20 showcase pairs. */
-export async function generatePersona(input: CreateInput): Promise<CoachOutput<Persona>> {
-  if (!isCoachConfigured()) {
+export async function generatePersona(
+  input: CreateInput,
+  options?: CoachOptions,
+): Promise<CoachOutput<Persona>> {
+  const { apiKey, isUserKey } = resolveApiKey(options);
+  if (!apiKey) {
     return {
       value: fallbackPersona(input),
       demoMode: true,
@@ -210,16 +261,21 @@ export async function generatePersona(input: CreateInput): Promise<CoachOutput<P
   }
 
   try {
-    const text = await callGemini({
-      system: COACH_SYSTEM_PROMPT,
-      prompt: buildPersonaPrompt(input),
-      temperature: 0.9,
-      maxTokens: 8192,
-      json: true,
-      timeoutMs: 25_000,
-    });
+    const text = await callGemini(
+      {
+        system: COACH_SYSTEM_PROMPT,
+        prompt: buildPersonaPrompt(input),
+        temperature: 0.9,
+        maxTokens: 8192,
+        json: true,
+        timeoutMs: 25_000,
+      },
+      apiKey,
+      isUserKey,
+    );
     return { value: normalizePersona(extractJson(text), input), demoMode: false };
   } catch (error) {
+    if (error instanceof GeminiKeyError) throw error;
     return {
       value: fallbackPersona(input),
       demoMode: true,
@@ -233,8 +289,10 @@ export async function generateMorePairs(
   persona: Persona,
   existingQuestions: string[],
   count = 50,
+  options?: CoachOptions,
 ): Promise<CoachOutput<QAPair[]>> {
-  if (!isCoachConfigured()) {
+  const { apiKey, isUserKey } = resolveApiKey(options);
+  if (!apiKey) {
     return { value: fallbackExtraPairs(persona, existingQuestions, count), demoMode: true };
   }
 
@@ -251,14 +309,18 @@ export async function generateMorePairs(
     .join('\n');
 
   try {
-    const text = await callGemini({
-      system: COACH_SYSTEM_PROMPT,
-      prompt,
-      temperature: 0.95,
-      maxTokens: 8192,
-      json: true,
-      timeoutMs: 45_000,
-    });
+    const text = await callGemini(
+      {
+        system: COACH_SYSTEM_PROMPT,
+        prompt,
+        temperature: 0.95,
+        maxTokens: 8192,
+        json: true,
+        timeoutMs: 45_000,
+      },
+      apiKey,
+      isUserKey,
+    );
     const parsed = extractJson<unknown>(text);
     const list = Array.isArray(parsed)
       ? parsed
@@ -268,7 +330,8 @@ export async function generateMorePairs(
     const pairs = dedupePairs(asQaList(list), new Set(existingQuestions.map((q) => q.toLowerCase().trim())));
     if (pairs.length === 0) throw new Error('Coach returned no usable pairs');
     return { value: pairs.slice(0, count), demoMode: false };
-  } catch {
+  } catch (error) {
+    if (error instanceof GeminiKeyError) throw error;
     return { value: fallbackExtraPairs(persona, existingQuestions, count), demoMode: true };
   }
 }
@@ -277,24 +340,31 @@ export async function generateMorePairs(
 export async function chatAsTrainee(
   persona: Persona,
   history: { role: 'user' | 'assistant'; content: string }[],
+  options?: CoachOptions,
 ): Promise<{ reply: string; demoMode: boolean }> {
   const lastUserMessage = [...history].reverse().find((message) => message.role === 'user')?.content ?? '';
+  const { apiKey, isUserKey } = resolveApiKey(options);
 
-  if (!isCoachConfigured()) {
+  if (!apiKey) {
     return { reply: fallbackChatReply(persona, lastUserMessage, history.length), demoMode: true };
   }
 
   try {
-    const text = await callGemini({
-      system: `${persona.system_prompt}\n\nYou are role-playing as the Trainee AI in a chat preview. Stay fully in character, keep replies under 120 words, and never mention that you are a simulation or a language model.`,
-      prompt: lastUserMessage,
-      history,
-      temperature: 0.85,
-      maxTokens: 512,
-      timeoutMs: 25_000,
-    });
+    const text = await callGemini(
+      {
+        system: `${persona.system_prompt}\n\nYou are role-playing as the Trainee AI in a chat preview. Stay fully in character, keep replies under 120 words, and never mention that you are a simulation or a language model.`,
+        prompt: lastUserMessage,
+        history,
+        temperature: 0.85,
+        maxTokens: 512,
+        timeoutMs: 25_000,
+      },
+      apiKey,
+      isUserKey,
+    );
     return { reply: text, demoMode: false };
-  } catch {
+  } catch (error) {
+    if (error instanceof GeminiKeyError) throw error;
     return { reply: fallbackChatReply(persona, lastUserMessage, history.length), demoMode: true };
   }
 }
