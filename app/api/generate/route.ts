@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { CoachGenerationError, CoachKeyError, generateMorePairs, generatePersona } from '@/lib/coach';
-import { isProviderId, ProviderId, PROVIDER_CONFIG } from '@/lib/providers';
+import { readCoachOptions, validateCustomBaseUrl } from '@/lib/providers';
 import { asPersona } from '@/lib/payload';
 import {
   BASE_MODELS,
@@ -17,49 +17,6 @@ export const maxDuration = 60;
 
 const INVALID_KEY_MESSAGE = 'Your key is invalid. Check it or remove the key to use Demo Mode.';
 const FAILED_MESSAGE = 'Generation failed, try again';
-
-/**
- * Read the BYOK key for the selected provider.
- * Backward compat: `x-gemini-key` is still honored for Gemini.
- * Generic headers: `x-coach-key` + `x-coach-provider`.
- */
-function readKey(request: Request, provider: ProviderId, body: Record<string, unknown>): string | undefined {
-  const generic = request.headers.get('x-coach-key')?.trim();
-  if (generic) return generic;
-  if (provider === 'gemini') {
-    const legacy = request.headers.get('x-gemini-key')?.trim();
-    if (legacy) return legacy;
-  }
-  // Also accept provider-specific header names (x-openai-key, x-claude-key, ...).
-  const specific = request.headers.get(`x-${provider}-key`)?.trim();
-  if (specific) return specific;
-  // Body fallback (never logged).
-  if (typeof body.apiKey === 'string' && body.apiKey.trim()) return body.apiKey.trim();
-  return undefined;
-}
-
-function readProvider(request: Request, body: Record<string, unknown>): ProviderId {
-  const fromHeader = request.headers.get('x-coach-provider')?.trim();
-  if (isProviderId(fromHeader)) return fromHeader;
-  if (isProviderId(body.provider)) return body.provider;
-  // Backward compat: a gemini key header with no provider means gemini.
-  if (request.headers.get('x-gemini-key')?.trim()) return 'gemini';
-  return 'gemini';
-}
-
-function readModel(request: Request, body: Record<string, unknown>, provider: ProviderId): string {
-  const fromHeader = request.headers.get('x-coach-model')?.trim();
-  if (fromHeader) return fromHeader;
-  if (typeof body.model === 'string' && body.model.trim()) return body.model.trim();
-  return PROVIDER_CONFIG[provider].defaultModel;
-}
-
-function readBaseUrl(request: Request, body: Record<string, unknown>): string | undefined {
-  const fromHeader = request.headers.get('x-coach-base-url')?.trim();
-  if (fromHeader) return fromHeader;
-  if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) return body.baseUrl.trim();
-  return undefined;
-}
 
 function errorResponse(caught: unknown): NextResponse {
   if (caught instanceof CoachKeyError) {
@@ -79,10 +36,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const provider = readProvider(request, body);
-  const userKey = readKey(request, provider, body);
-  const model = readModel(request, body, provider);
-  const baseUrl = readBaseUrl(request, body);
+  const { provider, userKey, model, baseUrl } = readCoachOptions(request, body);
+  if (provider === 'custom' && baseUrl && !validateCustomBaseUrl(baseUrl)) {
+    return NextResponse.json({ error: 'Invalid or disallowed Custom Base URL' }, { status: 400 });
+  }
   const coachOpts = { userKey, provider, model, baseUrl };
 
   // Follow-up batches: 50 more pairs for an existing persona.

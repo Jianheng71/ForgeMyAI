@@ -12,10 +12,27 @@ export function makePackId(): string {
 
 export function savePack(pack: Pack): void {
   if (typeof window === 'undefined') return;
+  const payload = JSON.stringify(pack);
   try {
-    localStorage.setItem(PREFIX + pack.id, JSON.stringify(pack));
+    localStorage.setItem(PREFIX + pack.id, payload);
   } catch {
-    // Storage full or blocked - the result page will show a friendly error.
+    // Quota exceeded: prune oldest saved packs (excluding the current one) and retry once.
+    try {
+      const keys = Object.keys(localStorage)
+        .filter((k) => k.startsWith(PREFIX) && k !== PREFIX + pack.id)
+        .sort();
+      for (const key of keys) {
+        localStorage.removeItem(key);
+        try {
+          localStorage.setItem(PREFIX + pack.id, payload);
+          return;
+        } catch {
+          // Keep pruning until it fits or no old packs remain.
+        }
+      }
+    } catch {
+      // Storage blocked - the result page will show a friendly error.
+    }
   }
 }
 

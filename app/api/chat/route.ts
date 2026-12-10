@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { chatAsTrainee, CoachKeyError } from '@/lib/coach';
-import { isProviderId, ProviderId } from '@/lib/providers';
+import { chatAsTrainee, CoachGenerationError, CoachKeyError } from '@/lib/coach';
+import { readCoachOptions, validateCustomBaseUrl } from '@/lib/providers';
 import { asPersona } from '@/lib/payload';
 
 export const runtime = 'nodejs';
@@ -14,17 +14,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const provider: ProviderId = isProviderId(request.headers.get('x-coach-provider'))
-    ? (request.headers.get('x-coach-provider') as ProviderId)
-    : request.headers.get('x-gemini-key')?.trim()
-      ? 'gemini'
-      : 'gemini';
-  const userKey =
-    request.headers.get('x-coach-key')?.trim() ||
-    request.headers.get('x-gemini-key')?.trim() ||
-    undefined;
-  const model = request.headers.get('x-coach-model')?.trim() || undefined;
-  const baseUrl = request.headers.get('x-coach-base-url')?.trim() || undefined;
+  const { provider, userKey, model, baseUrl } = readCoachOptions(request, body);
+  if (provider === 'custom' && baseUrl && !validateCustomBaseUrl(baseUrl)) {
+    return NextResponse.json({ error: 'Invalid or disallowed Custom Base URL' }, { status: 400 });
+  }
 
   const persona = asPersona(body.persona);
   if (!persona) {
@@ -59,6 +52,9 @@ export async function POST(request: Request) {
     if (caught instanceof CoachKeyError) {
       return NextResponse.json({ error: caught.message }, { status: 400 });
     }
-    throw caught;
+    if (caught instanceof CoachGenerationError) {
+      return NextResponse.json({ error: 'Chat failed, try again.' }, { status: 500 });
+    }
+    return NextResponse.json({ error: 'Could not reach the AI provider. Try again.' }, { status: 503 });
   }
 }

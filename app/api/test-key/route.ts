@@ -1,5 +1,13 @@
 import { NextResponse } from 'next/server';
-import { callCoachProvider, isInvalidKeyError, isProviderId, looksLikeKey, ProviderId, PROVIDER_CONFIG } from '@/lib/providers';
+import {
+  callCoachProvider,
+  isInvalidKeyError,
+  looksLikeKey,
+  ProviderId,
+  PROVIDER_CONFIG,
+  readCoachOptions,
+  validateCustomBaseUrl,
+} from '@/lib/providers';
 
 export const runtime = 'nodejs';
 export const maxDuration = 20;
@@ -24,30 +32,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid key' }, { status: 400 });
   }
 
-  const providerFromHeader = request.headers.get('x-coach-provider') || request.headers.get('x-provider');
-  const provider: ProviderId = isProviderId(body.provider)
-    ? body.provider
-    : isProviderId(providerFromHeader)
-      ? (providerFromHeader as ProviderId)
-      : 'gemini';
-  const key =
-    (typeof body.key === 'string' && body.key.trim()) ||
-    request.headers.get('x-coach-key')?.trim() ||
-    request.headers.get('x-api-key')?.trim() ||
-    (provider === 'gemini' ? request.headers.get('x-gemini-key')?.trim() : '') ||
-    '';
-  const model =
-    typeof body.model === 'string' && body.model.trim()
-      ? body.model.trim()
-      : PROVIDER_CONFIG[provider].defaultModel;
-  const baseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+  const { provider, userKey, model, baseUrl } = readCoachOptions(request, body);
+  const key = userKey || '';
 
   // Cheap shape check first - saves a round trip for obvious typos.
   if (!key || !looksLikeKey(provider, key)) {
     return NextResponse.json({ error: invalidMsg(provider) }, { status: 400 });
   }
-  if (provider === 'custom' && !baseUrl) {
-    return NextResponse.json({ error: 'Custom provider needs a Base URL' }, { status: 400 });
+  if (provider === 'custom') {
+    if (!baseUrl) {
+      return NextResponse.json({ error: 'Custom provider needs a Base URL' }, { status: 400 });
+    }
+    if (!validateCustomBaseUrl(baseUrl)) {
+      return NextResponse.json({ error: 'Invalid or disallowed Custom Base URL' }, { status: 400 });
+    }
   }
 
   try {

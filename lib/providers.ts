@@ -396,7 +396,102 @@ export async function callCoachProvider(opts: CallOptions): Promise<string> {
     case 'custom': {
       const base = trimBaseUrl(opts.baseUrl || '');
       if (!base) throw new Error('Custom provider needs a Base URL');
-      return callOpenAICompatible(opts, base, 'custom');
+      const validated = validateCustomBaseUrl(base);
+      if (!validated) throw new Error('Invalid or disallowed Custom Base URL');
+      return callOpenAICompatible(opts, validated, 'custom');
     }
   }
+}
+
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [, a, b] = ipv4.map(Number);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+  }
+  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Validate a user-supplied custom OpenAI-compatible base URL.
+ * Requires HTTPS in production and blocks private/loopback/metadata hosts.
+ */
+export function validateCustomBaseUrl(raw: string): string | null {
+  const trimmed = trimBaseUrl(raw);
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  const isDev = process.env.NODE_ENV === 'development';
+  if (parsed.protocol !== 'https:' && !(isDev && parsed.protocol === 'http:')) {
+    return null;
+  }
+  if (!isDev && isPrivateOrLocalHost(parsed.hostname)) {
+    return null;
+  }
+  return trimBaseUrl(parsed.toString());
+}
+
+export interface CoachRequestOptions {
+  provider: ProviderId;
+  userKey: string | undefined;
+  model: string;
+  baseUrl: string | undefined;
+}
+
+/**
+ * Shared BYOK header + body parser for all Coach API routes.
+ */
+export function readCoachOptions(
+  request: Request,
+  body: Record<string, unknown> = {},
+): CoachRequestOptions {
+  const providerHeader =
+    request.headers.get('x-coach-provider')?.trim() ||
+    request.headers.get('x-provider')?.trim();
+  const provider: ProviderId = isProviderId(providerHeader)
+    ? providerHeader
+    : isProviderId(body.provider)
+      ? body.provider
+      : 'gemini';
+
+  const userKey =
+    request.headers.get('x-coach-key')?.trim() ||
+    request.headers.get('x-api-key')?.trim() ||
+    (provider === 'gemini' ? request.headers.get('x-gemini-key')?.trim() : '') ||
+    request.headers.get(`x-${provider}-key`)?.trim() ||
+    (typeof body.key === 'string' && body.key.trim()) ||
+    (typeof body.apiKey === 'string' && body.apiKey.trim()) ||
+    undefined;
+
+  const model =
+    request.headers.get('x-coach-model')?.trim() ||
+    (typeof body.model === 'string' && body.model.trim()) ||
+    PROVIDER_CONFIG[provider].defaultModel;
+
+  const baseUrl =
+    request.headers.get('x-coach-base-url')?.trim() ||
+    (typeof body.baseUrl === 'string' && body.baseUrl.trim()) ||
+    undefined;
+
+  return { provider, userKey, model, baseUrl };
 }

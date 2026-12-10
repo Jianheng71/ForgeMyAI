@@ -66,8 +66,11 @@ export default function ResultPage() {
     (async () => {
       let current = pack;
       let short = false;
-      while (current.samples.length + current.extraPairs.length < current.targetCount) {
-        const have = current.samples.length + current.extraPairs.length;
+      const BATCH_SIZE = 25;
+      const CONCURRENCY = 4;
+      const FETCH_TIMEOUT_MS = 45_000;
+
+      const fetchBatch = async (existingQuestions: string[]): Promise<{ pairs: QAPair[]; error: string }> => {
         let pairs: QAPair[] = [];
         let lastFailure = '';
 
@@ -75,6 +78,8 @@ export default function ResultPage() {
         // strand the user at 120 rows.
         for (let attempt = 0; attempt < 2 && pairs.length === 0; attempt++) {
           if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000));
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
           try {
             const provider = readActiveProvider();
             const userKey = readProviderKey(provider);
@@ -82,6 +87,7 @@ export default function ResultPage() {
             const baseUrl = readCustomBaseUrl();
             const response = await fetch('/api/generate', {
               method: 'POST',
+              signal: controller.signal,
               headers: {
                 'Content-Type': 'application/json',
                 'x-coach-provider': provider,
@@ -93,8 +99,8 @@ export default function ResultPage() {
               body: JSON.stringify({
                 mode: 'batch',
                 persona: current.persona,
-                existingQuestions: [...current.samples, ...current.extraPairs].map((pair) => pair.question),
-                count: 50,
+                existingQuestions,
+                count: BATCH_SIZE,
               }),
             });
             if (!response.ok) {
@@ -111,23 +117,46 @@ export default function ResultPage() {
             }
           } catch {
             lastFailure = 'Generation failed, try again';
+          } finally {
+            clearTimeout(timer);
           }
         }
 
-        if (pairs.length === 0) {
+        return { pairs, error: lastFailure };
+      };
+
+      while (current.samples.length + current.extraPairs.length < current.targetCount) {
+        const have = current.samples.length + current.extraPairs.length;
+        const needed = current.targetCount - have;
+        const waveCount = Math.min(CONCURRENCY, Math.ceil(needed / BATCH_SIZE));
+        const existingQuestions = [...current.samples, ...current.extraPairs].map((pair) => pair.question);
+        let waveAdded = 0;
+        let firstError = '';
+
+        await Promise.all(
+          Array.from({ length: waveCount }, async () => {
+            const res = await fetchBatch(existingQuestions);
+            if (res.pairs.length === 0) {
+              if (!firstError && res.error) firstError = res.error;
+              return;
+            }
+            const remainingCount = current.targetCount - (current.samples.length + current.extraPairs.length);
+            const pairsToAdd = res.pairs.slice(0, Math.max(0, remainingCount));
+            if (pairsToAdd.length === 0) return;
+            waveAdded += pairsToAdd.length;
+            current = { ...current, extraPairs: [...current.extraPairs, ...pairsToAdd] };
+            setPack(current);
+            savePack(current);
+          }),
+        );
+
+        if (waveAdded === 0) {
           if (have < current.targetCount) {
-            setActionError(lastFailure || 'Generation failed, try again');
+            setActionError(firstError || 'Generation failed, try again');
           }
           short = true;
           break;
         }
-
-        const remainingCount = current.targetCount - (current.samples.length + current.extraPairs.length);
-        const pairsToAdd = pairs.slice(0, Math.max(0, remainingCount));
-        if (pairsToAdd.length === 0) break;
-        current = { ...current, extraPairs: [...current.extraPairs, ...pairsToAdd] };
-        setPack(current);
-        savePack(current);
       }
 
       // Demo Mode fills from the local fallback, so a shortfall there is a bug
