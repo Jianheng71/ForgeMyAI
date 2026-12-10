@@ -291,14 +291,21 @@ export default function ResultPage() {
           <Text color="secondary">&ldquo;{pack.input.idea}&rdquo;</Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
-          <Button label="Download ZIP Pack" variant="primary" isLoading={isDownloading} onClick={handleDownload} />
+          <VStack gap={1} hAlign="end">
+            <Button label="Download ZIP Pack" variant="primary" isLoading={isDownloading} onClick={handleDownload} />
+            {pack.demoMode ? <Text type="supporting" color="secondary">Demo ZIP = preview data</Text> : null}
+          </VStack>
           <Button label="Open in Colab" variant="secondary" isLoading={isOpeningColab} onClick={handleOpenColab} />
           <Button label={hasShared ? 'Link copied' : 'Copy Share Link'} variant="ghost" onClick={copyShareLink} />
         </HStack>
       </HStack>
 
-      {pack.demoMode && pack.notice ? (
-        <Banner status="info" title="Demo Mode" description={pack.notice} />
+      {pack.demoMode ? (
+        <Banner
+          status="error"
+          title="Demo Mode - Preview Data Only"
+          description="Add your real key for real 500 Q&As you can train on. This preview ZIP is for inspection — training on it will give a weak model."
+        />
       ) : null}
       {actionError ? <Banner status="error" title="Something went wrong" description={actionError} /> : null}
       {colabNote ? <Banner status="success" title="Colab notebook ready" description={colabNote} /> : null}

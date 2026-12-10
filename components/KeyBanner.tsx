@@ -163,20 +163,20 @@ export function KeyBanner() {
 
       {!saved ? (
         <Banner
-          status="warning"
-          title={
-            provider === 'gemini'
-              ? 'Add your Gemini key for real Coach generation (free). Or continue in Demo Mode.'
-              : `Add your ${cfg.label} key or switch to Gemini / Demo Mode.`
-          }
+          status="error"
+          title="Demo Mode - Preview Data Only"
           description={
-            cfg.getKeyUrl ? (
-              <Link href={cfg.getKeyUrl} isExternalLink hasUnderline>
-                Get a {cfg.label} key
-              </Link>
-            ) : (
-              'Use any OpenAI-compatible endpoint (base URL + model + key).'
-            )
+            <Text color="secondary">
+              Add your real key for real 500 Q&As you can train on. This preview ZIP is for inspection — training on it will give a weak model.
+              {cfg.getKeyUrl ? (
+                <>
+                  {' '}
+                  <Link href={cfg.getKeyUrl} isExternalLink hasUnderline>
+                    Get a {cfg.label} key
+                  </Link>
+                </>
+              ) : null}
+            </Text>
           }
         />
       ) : null}

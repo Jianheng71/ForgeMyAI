@@ -13,6 +13,7 @@ import {
   ProviderId,
   readServerKey,
 } from './providers';
+import { detectDemoDomain, DEMO_SAMPLES, buildGenericDemoPairs } from './demo-samples';
 
 /**
  * The Coach is the teacher: a cloud model (any provider the user brings a key
@@ -394,6 +395,7 @@ export function fallbackPersona(input: CreateInput): Persona {
       input.language,
       20,
       new Set(),
+      input.idea,
     ),
   };
 }
@@ -402,80 +404,107 @@ function sample<T>(items: T[], index: number): T {
   return items[index % items.length];
 }
 
+/**
+ * Demo Mode samples. These are hand-written (not template-swapped) so the
+ * preview ZIP is honest and usable. Real training still needs a real provider key.
+ */
 function buildFallbackPairs(
   persona: Persona,
   language: Language,
   count: number,
   seen: Set<string>,
+  idea = '',
 ): QAPair[] {
-  const topics = persona.topics.length > 0 ? persona.topics : ['the basics', 'practice', 'mistakes'];
-  const pairs: QAPair[] = [];
-  let attempts = 0;
+  // Use hand-written domain samples when available (English path).
+  const domain = detectDemoDomain(idea || persona.persona_name);
+  let source: QAPair[];
+  if (domain !== 'generic') {
+    source = DEMO_SAMPLES[domain];
+  } else if (isChineseLanguage(language)) {
+    // Small, specific CJK fallback (no "do not overcomplicate" template).
+    source = buildChineseGenericPairs(idea || persona.persona_name, persona.persona_name, language);
+  } else {
+    source = buildGenericDemoPairs(idea || persona.persona_name, persona.persona_name);
+  }
 
-  while (pairs.length < count && attempts < count * 8) {
-    const topic = sample(topics, pairs.length + attempts);
-    const index = pairs.length + 1;
-    const question = fallbackQuestion(topic, language, index, attempts);
-    const key = question.toLowerCase().trim();
-    attempts += 1;
+  const pairs: QAPair[] = [];
+  // First pass: take matching, non-duplicate source rows in order.
+  for (const pair of source) {
+    const key = pair.question.toLowerCase().trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    pairs.push(pair);
+    if (pairs.length >= count) return pairs;
+  }
+
+  // If the source is smaller than requested (should not happen for our 20-row sets),
+  // expand with specific, non-template variations derived from persona topics.
+  const topics = persona.topics.length > 0 ? persona.topics : [idea || 'this topic'];
+  let i = 0;
+  while (pairs.length < count && i < count * 6) {
+    const topic = topics[i % topics.length];
+    const q = `Give me one practical tip about ${topic} for a beginner.`;
+    const key = q.toLowerCase().trim();
+    i += 1;
     if (seen.has(key)) continue;
     seen.add(key);
     pairs.push({
-      question,
-      answer: fallbackAnswer(persona.persona_name, topic, language, index, attempts),
+      question: q,
+      answer: `For ${topic}, start with one small action you can do today. Do it for 10 minutes, notice what went wrong, and fix just that one thing next time. In ${persona.persona_name}'s experience, a short daily rep beats a long plan you never start.`,
     });
   }
-
-  return pairs;
+  return pairs.slice(0, count);
 }
 
-function fallbackQuestion(topic: string, language: Language, index: number, variant: number): string {
-  const english = [
-    `How do I get better at ${topic}?`,
-    `Give me a real example of ${topic}.`,
-    `What is a common mistake with ${topic}?`,
-    `Can you coach me through ${topic} step by step?`,
-    `I am stuck on ${topic}. What should I do first?`,
-    `Give me a quick challenge about ${topic}.`,
-  ];
-  const cantonese = [
-    `我想學好啲 ${topic}，第一步應該做咩？`,
-    `可唔可以用一個真實例子教我 ${topic}？`,
-    `關於 ${topic}，最多人會犯咩錯？`,
-    `我卡住咗喺 ${topic}，你可以一步步帶我嗎？`,
-    `俾個快啲但有用嘅 ${topic} 練習我。`,
-    `如果我只得 5 分鐘練 ${topic}，應該點做？`,
-  ];
-  const chinese = [
-    `我想把 ${topic} 学好，第一步该做什么？`,
-    `能不能给我一个关于 ${topic} 的真实例子？`,
-    `关于 ${topic}，最常见的错误是什么？`,
-    `我在 ${topic} 上卡住了，你能一步步带我吗？`,
-    `给我一个快速但有用的 ${topic} 练习。`,
-    `如果我只有 5 分钟练 ${topic}，应该怎么做？`,
-  ];
-  const pool = language === 'Cantonese + English' ? cantonese : isChineseLanguage(language) ? chinese : english;
-  const base = sample(pool, index + variant);
-  return variant > pool.length ? `${base} (take ${variant - pool.length + 1})` : base;
-}
-
-function fallbackAnswer(
-  personaName: string,
-  topic: string,
-  language: Language,
-  index: number,
-  variant: number,
-): string {
+function buildChineseGenericPairs(idea: string, personaName: string, language: Language): QAPair[] {
+  const subject = (idea || 'this topic').trim();
   if (language === 'Cantonese + English') {
-    const endings = ['小小步走，日日做就會贏。', '唔使完美，夠準同夠用就得。', '做多一次，你已經贏過昨日嘅自己。'];
-    return `${personaName} 喺度：${topic} 唔使諗到太大。先做一個細動作：用你今日真實會遇到嘅情境講一次，再自己改一個位。記住口訣：清楚、具體、夠膽講。${sample(endings, index + variant)}`;
+    return [
+      { question: `我完全係 ${subject} 新手，應該點開始？`, answer: `由最細但有用嘅一步開始。先學 ${subject} 最常見嘅基本功，再做一個真實小任務。做完即刻檢查一個錯位，下次只改嗰樣。${personaName} 建議你每日做 10-15 分鐘，唔好一次過塞太多。` },
+      { question: `學 ${subject} 最常見嘅錯誤係咩？`, answer: `最常見係睇太多、做太少。你以為自己識，其實未試過。用一個真例子去做 ${subject}，做錯先至有料改。${personaName} 會叫你記低一個錯誤同一個修正。` },
+      { question: `可唔可以俾一個 ${subject} 嘅實際例子我？`, answer: `可以。揀一個你今日真係會遇到嘅情境，用 ${subject} 嘅方法做一次。做完問自己：邊一步最弱？下次只練嗰一步。具體例子永遠好過抽象口號。` },
+      { question: `我想每日練 ${subject} 15 分鐘，點安排？`, answer: `2 分鐘揀一個細任務，10 分鐘實做，3 分鐘覆盤一個錯誤。連續 3 日做同類任務，先換下一個。${personaName} 提醒：短但日日做，贏過一星期一次做兩粒鐘。` },
+      { question: `點樣先知自己 ${subject} 有進步？`, answer: `每星期做一次同類測試，比較速度、錯誤同清晰度。如果你可以更快、更準、少啲猶豫，就係進步。把結果記低，唔好只靠感覺。` },
+      { question: `我卡住咗喺 ${subject}，而家要點做？`, answer: `縮細問題。唔好諗成個 ${subject}，淨係揀卡住嗰一步。用最簡單版本做一次，做到為止。卡住通常係步驟太大，唔係你唔得。` },
+      { question: `有冇一個 ${subject} 新手清單？`, answer: `有：1) 定義今日一個細目標 2) 專心做 10 分鐘 3) 對照結果 4) 記一個錯誤 5) 定明日下一步。${personaName} 會話你知：清單唔使長，要做到。` },
+      { question: `點樣喺 ${subject} 上面攞到有用 feedback？`, answer: `唔好只問「我點樣先好？」要俾你嘅實際嘗試，問「呢一步我應該先改咩？」具體作品換到具體 feedback，模糊問題只會換到模糊答案。` },
+      { question: `學 ${subject} 要用咩工具？`, answer: `最少就夠：一個可靠教材、一個練習地方、一個記錄錯誤嘅筆記。工具太多反而分心。先用基本工具練到有問題，再加工具。` },
+      { question: `點保持 ${subject} 嘅一致性？`, answer: `把 ${subject} 綁喺你已有習慣後面，例如食完飯做 10 分鐘。設定最低版本：就算忙都做 5 分鐘。斷一次冇事，唔好連續斷兩次。` },
+      { question: `俾一個 ${subject} 進階少少嘅挑戰我。`, answer: `同一個 ${subject} 任務，加一個限制：限時、更少提示、或者用更難例子。限制會逼你見到弱點。做到之後，你就真係升咗 level。` },
+      { question: `如果我要教人 ${subject}，應該點教？`, answer: `用三步：解釋係咩、俾一個簡單例子、講一個常見錯誤。然後叫對方即刻試。教 ${subject} 最快暴露自己邊度其實未明。` },
+      { question: `我應該問 ${subject} 專家咩問題？`, answer: `問具體經驗：『新手最常錯邊度？』『你會日日練咩？』『點分好同唔好？』呢類問題會拎到真功夫，唔係空話。` },
+      { question: `做錯 ${subject} 之後點補救？`, answer: `先講清楚錯咩，再搵原因，然後用同一個任務重做一次。錯誤係資料。${personaName} 最怕你唔改流程，重複犯同一個錯。` },
+      { question: `可唔可以俾我一個 ${subject} 一星期計劃？`, answer: `Day 1 學核心概念；Day 2 做小練習；Day 3 重做並修正；Day 4 做難少少例子；Day 5 攞 feedback；Day 6 做真實任務；Day 7 覆盤同計劃下星期。` },
+      { question: `喺 ${subject} 入面，咩叫做好？`, answer: `好嘅 ${subject} 係清楚、準確、可重複。第二個人睇到都明，你隔幾日再做都做到差唔多水平。先追求穩定，再追求花巧。` },
+      { question: `一個最有效嘅 ${subject} 建議係咩？`, answer: `多啲真做。睇資料只係開始，真正進步來自嘗試。每日 15 分鐘專心練 ${subject}，一個月後會好明顯。` },
+      { question: `點樣用真實生活練 ${subject}？`, answer: `揀你今日真會遇到嘅場景，把 ${subject} 用一次。唔使完美，夠用就得。真實場景有壓力但最有效，因為你會記住。` },
+      { question: `我冇信心做 ${subject}，點算？`, answer: `信心來自成功次數。把 ${subject} 切到細到唔會失敗：做 5 分鐘、完成一小步。每次完成都記一筆。你需要證據，不是打氣口號。` },
+      { question: `如果我淨係得一個星期學 ${subject}，應該點做？`, answer: `集中最常用 20% 核心。每日一個小練習加一個真實應用，唔好貪心。七日後你唔會變大師，但會有一個可以用嘅基礎。` },
+    ];
   }
-  if (language === 'Chinese') {
-    const endings = ['小步走，天天做就会进步。', '不用完美，够清楚够实用就行。', '再做一次，你就已经超过昨天的自己。'];
-    return `${personaName}：${topic} 不要想太大。先做一个小动作：用你今天真实会遇到的场景说一遍，再自己改一个地方。记住：清楚、具体、敢开口。${sample(endings, index + variant)}`;
-  }
-  const endings = ['Small reps beat big plans.', 'Clear and useful beats fancy and vague.', 'Do it once more and you are already ahead of yesterday.'];
-  return `${personaName}: do not overcomplicate ${topic}. Start with one small move: use a real situation from your day, say it out loud, then fix one thing. Keep it clear, specific, and a little brave. ${sample(endings, index + variant)}`;
+  // Simplified Chinese
+  return [
+    { question: `我是 ${subject} 新手，应该从哪里开始？`, answer: `从最小但有用的一步开始。先学 ${subject} 最常见的基础，再做一个真实的小任务。做完马上复盘一个错误，下次只改那一点。${personaName} 建议每天 10-15 分钟，别一次塞太多。` },
+    { question: `学 ${subject} 最常见的错误是什么？`, answer: `最常见是看太多、做太少。看起来懂了，其实没上手。用一个真实例子去做 ${subject}，出错才有东西可改。记下一个错误和一个修正。` },
+    { question: `能给我一个 ${subject} 的实际例子吗？`, answer: `选一个你今天就会遇到的场景，用 ${subject} 的方法做一遍。做完问自己：哪一步最弱？下次只练那一步。具体例子永远比空话有用。` },
+    { question: `我想每天练 ${subject} 15 分钟，怎么安排？`, answer: `2 分钟选一个小任务，10 分钟实做，3 分钟复盘一个错误。同类任务连续做 3 天再换。短但每天做，比一周一次做两小时更有效。` },
+    { question: `怎么知道自己在 ${subject} 上有进步？`, answer: `每周做一次同类测试，比较速度、错误和清晰度。如果更快、更准、更少犹豫，就是进步。把结果记下来，不要只靠感觉。` },
+    { question: `我在 ${subject} 上卡住了，怎么办？`, answer: `把问题缩小。不要想整个 ${subject}，只选卡住的那一步。用最简单的版本做一次，先做完。卡住通常是步骤太大，不是你不行。` },
+    { question: `有 ${subject} 的新手清单吗？`, answer: `有：1）定义今天的小目标 2）专心做 10 分钟 3）对照结果 4）记一个错误 5）定明天的下一步。清单不用长，关键是能执行。` },
+    { question: `怎么获得关于 ${subject} 的有用反馈？`, answer: `别只问“我怎么才能学好？”要给出你的实际尝试，问“这一步我该先改什么？”具体作品换来具体反馈。` },
+    { question: `学 ${subject} 需要什么工具？`, answer: `最少就够：一个可靠教材、一个练习的地方、一个记录错误的笔记。工具太多会分心。先用基本工具练出问题，再加工具。` },
+    { question: `怎么保持 ${subject} 的一致性？`, answer: `把 ${subject} 绑定到已有习惯后面，比如饭后做 10 分钟。设置最低版本：再忙也做 5 分钟。断一次没事，不要连续断两次。` },
+    { question: `给我一个 ${subject} 的进阶挑战。`, answer: `同一个 ${subject} 任务，加一个限制：限时、少提示或更难的例子。限制会暴露弱点。能稳定完成，就说明你进阶了。` },
+    { question: `如果我要教别人 ${subject}，该怎么教？`, answer: `用三步：解释是什么、给一个简单例子、说一个常见错误。然后让对方立刻试。教 ${subject} 能最快暴露你自己没真正理解的地方。` },
+    { question: `我应该问 ${subject} 专家什么问题？`, answer: `问具体经验：“新手最常错哪里？”“你会每天练什么？”“怎么区分好和不好？”这类问题能拿到真经验，不是空话。` },
+    { question: `在 ${subject} 上犯错后怎么补救？`, answer: `说清错在哪里，找原因，再用同一个任务重做一次。错误是数据。${personaName} 最怕你不改流程，重复同一个错。` },
+    { question: `能给我一个 ${subject} 的一周计划吗？`, answer: `第1天学核心概念；第2天做小练习；第3天重做并修正；第4天做稍难例子；第5天拿反馈；第6天做真实任务；第7天复盘并计划下周。` },
+    { question: `在 ${subject} 里，什么算“好”？`, answer: `好的 ${subject} 是清楚、准确、可重复的。别人看得懂，你隔几天再做也能做到差不多水平。先追求稳定，再追求花哨。` },
+    { question: `一个对 ${subject} 最有效的建议是什么？`, answer: `多做真实练习。看资料只是开始，进步来自尝试。每天 15 分钟专注练 ${subject}，一个月后会很明显。` },
+    { question: `怎么用真实生活练 ${subject}？`, answer: `选你今天会遇到的场景，把 ${subject} 用一次。不用完美，够用就行。真实场景有压力但最有效，因为你会记住。` },
+    { question: `我对 ${subject} 没信心，怎么办？`, answer: `信心来自成功次数。把 ${subject} 切到小到不会失败：做 5 分钟、完成一小步。每次完成记一笔。你需要证据，不是口号。` },
+    { question: `如果只有一周学 ${subject}，应该怎么做？`, answer: `集中最常用的 20% 核心。每天一个小练习加一个真实应用，不要贪心。七天后你不会成大师，但会有能用的基础。` },
+  ];
 }
 
 export function normalizePersona(raw: unknown, input: CreateInput): Persona {
@@ -496,6 +525,7 @@ export function normalizePersona(raw: unknown, input: CreateInput): Persona {
           input.language,
           20 - sampleQa.length,
           new Set(sampleQa.map((pair) => pair.question.toLowerCase().trim())),
+          input.idea,
         ),
       ];
 
@@ -636,12 +666,13 @@ export async function chatAsTrainee(
   }
 }
 
-export function fallbackExtraPairs(persona: Persona, existingQuestions: string[], count: number): QAPair[] {
+export function fallbackExtraPairs(persona: Persona, existingQuestions: string[], count: number, idea = ''): QAPair[] {
   return buildFallbackPairs(
     persona,
     detectLanguageFromPersona(persona),
     Math.min(count, TARGET_DATASET_SIZE),
     new Set(existingQuestions.map((q) => q.toLowerCase().trim())),
+    idea || persona.persona_name,
   );
 }
 

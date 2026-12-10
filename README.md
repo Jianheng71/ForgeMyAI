@@ -49,6 +49,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 No API key at all? The app still works: a built-in sample Coach generates the persona, 20 showcase
 Q&As and fills the dataset to 500 rows. Add a key for any supported provider to get real generation.
+Demo Mode uses hand-written sample data for preview. Real training needs a real provider key.
 
 ## BYOK - Any Provider, Any Model
 
