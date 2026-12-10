@@ -9,3 +9,5 @@ build
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+.venv-train/
+tsconfig.tsbuildinfo

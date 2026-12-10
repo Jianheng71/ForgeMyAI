@@ -4,8 +4,7 @@
 #
 # HOW TO RUN (Google Colab, free T4 GPU):
 #   1. Runtime -> Change runtime type -> T4 GPU
-#   2. !pip install -q unsloth
-#   3. Upload dataset.jsonl next to this file, then: !python train.py
+#   2. Run the notebook cells in order (or: !pip install -q unsloth && python train.py)
 #
 # This script is yours. Edit it freely.
 
@@ -44,14 +43,19 @@ model = FastLanguageModel.get_peft_model(
 dataset = load_dataset("json", data_files=DATASET_FILE, split="train")
 
 def format_examples(examples):
-    return {
-        "text": [
-            tokenizer.apply_chat_template(
+    texts = []
+    for messages in examples["messages"]:
+        try:
+            text = tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=False, enable_thinking=False
+            )
+        except TypeError:
+            # Older tokenizers/templates do not support enable_thinking.
+            text = tokenizer.apply_chat_template(
                 messages, tokenize=False, add_generation_prompt=False
             )
-            for messages in examples["messages"]
-        ]
-    }
+        texts.append(text)
+    return {"text": texts}
 
 dataset = dataset.map(format_examples, batched=True)
 
@@ -93,7 +97,7 @@ tokenizer.save_pretrained("lora_model")
 model.save_pretrained_merged("merged_model", tokenizer, save_method="merged_16bit")
 
 # 7. Export GGUF Q4_K_M for Ollama / llama.cpp.
-#    The file lands in model_gguf/ as model.Q4_K_M.gguf - rename it model.gguf.
+#    The file lands in model_gguf/ as *.gguf - rename it model.gguf.
 model.save_pretrained_gguf("model", tokenizer, quantization_method="q4_k_m")
 
 print("All done. Download the GGUF, rename it model.gguf, and keep it next to Modelfile.")

@@ -13,6 +13,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ChatPreview } from '@/components/ChatPreview';
 import { SampleTable } from '@/components/SampleTable';
+import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCounter';
 import { loadPack, savePack } from '@/lib/store';
 import { Pack, QAPair } from '@/lib/types';
 
@@ -42,6 +43,9 @@ export default function ResultPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [colabNote, setColabNote] = useState<string | null>(null);
   const [hasCopied, setHasCopied] = useState(false);
+  const [hasShared, setHasShared] = useState(false);
+  const [hasDownloaded, setHasDownloaded] = useState(false);
+  const [feedback, setFeedback] = useState<'yes' | 'no' | null>(null);
   const batchesStarted = useRef(false);
 
   useEffect(() => {
@@ -121,6 +125,9 @@ export default function ResultPage() {
       const disposition = response.headers.get('Content-Disposition') ?? '';
       const match = disposition.match(/filename="([^"]+)"/);
       triggerDownload(blob, match?.[1] ?? `ForgeMyAI-${slugify(pack.persona.persona_name)}.zip`);
+      bumpDownloadCount();
+      window.dispatchEvent(new Event('forgemyai:downloads'));
+      setHasDownloaded(true);
     } catch (caught) {
       setActionError((caught as Error).message);
     } finally {
@@ -170,6 +177,28 @@ export default function ResultPage() {
     }
   }
 
+  async function copyShareLink() {
+    if (!pack) return;
+    const url = `${window.location.origin}/create?prompt=${encodeURIComponent(pack.input.idea)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setHasShared(true);
+      setTimeout(() => setHasShared(false), 1500);
+    } catch {
+      setActionError('Clipboard is blocked in this browser.');
+    }
+  }
+
+  function recordFeedback(value: 'yes' | 'no') {
+    setFeedback(value);
+    if (typeof window !== 'undefined') {
+      const key = 'forgemyai.feedback';
+      const existing = JSON.parse(window.localStorage.getItem(key) ?? '[]') as { at: string; value: string; packId: string }[];
+      existing.push({ at: new Date().toISOString(), value, packId: pack?.id ?? '' });
+      window.localStorage.setItem(key, JSON.stringify(existing.slice(-100)));
+    }
+  }
+
   if (isLoading) {
     return (
       <VStack gap={4} paddingBlock={10} paddingInline={4} hAlign="center">
@@ -211,6 +240,7 @@ export default function ResultPage() {
         <HStack gap={2} wrap="wrap">
           <Button label="Download ZIP Pack" variant="primary" isLoading={isDownloading} onClick={handleDownload} />
           <Button label="Open in Colab" variant="secondary" isLoading={isOpeningColab} onClick={handleOpenColab} />
+          <Button label={hasShared ? 'Link copied' : 'Copy Share Link'} variant="ghost" onClick={copyShareLink} />
         </HStack>
       </HStack>
 
@@ -219,6 +249,21 @@ export default function ResultPage() {
       ) : null}
       {actionError ? <Banner status="error" title="Something went wrong" description={actionError} /> : null}
       {colabNote ? <Banner status="success" title="Colab notebook ready" description={colabNote} /> : null}
+      {hasDownloaded ? (
+        <Card padding={4} variant="muted">
+          <HStack gap={3} hAlign="between" width="100%" wrap="wrap">
+            <VStack gap={1}>
+              <Text weight="semibold">Did it work?</Text>
+              <Text type="supporting" color="secondary">Your answer is saved locally so we can see if the pack was useful.</Text>
+            </VStack>
+            <HStack gap={2} wrap="wrap">
+              <Button label="Yes" variant={feedback === 'yes' ? 'primary' : 'secondary'} size="sm" onClick={() => recordFeedback('yes')} />
+              <Button label="No" variant={feedback === 'no' ? 'primary' : 'secondary'} size="sm" onClick={() => recordFeedback('no')} />
+              {feedback ? <Text type="supporting" color="secondary">Thanks for the feedback.</Text> : null}
+            </HStack>
+          </HStack>
+        </Card>
+      ) : null}
 
       <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card padding={4} variant="muted">

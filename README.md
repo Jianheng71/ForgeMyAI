@@ -9,6 +9,15 @@ with LoRA fine-tuning in Colab. You download a ZIP with everything and run your 
 
 This is **knowledge distillation**: the Teacher generates synthetic data, the Student is fine-tuned on it.
 
+## Live demo
+
+- **Vercel (live):** https://flying-ruby-59esdc3.tmp.now
+- **Gallery (ready-made models):** https://flying-ruby-59esdc3.tmp.now/gallery
+- **GitHub:** https://github.com/Jianheng71/ForgeMyAI
+- **Training test (real run):** [TRAINING-TEST.md](./TRAINING-TEST.md)
+
+> The Vercel link above is a live temporary deployment of the current build. For a permanent deployment, connect the GitHub repo to Vercel and set `GEMINI_API_KEY`.
+
 ## How it works
 
 | Role | Who | Where it runs | Ships to you? |
@@ -50,13 +59,34 @@ README.md              Beginner guide: train, install, chat
 Training happens in Colab, not in this app. The notebook exports a GGUF Q4_K_M you can run with
 [Ollama](https://ollama.com).
 
+## Gallery
+
+`/gallery` ships 5 ready-made models (no Gemini key, no generation wait), each with a 500-row checked-in dataset and instant ZIP download:
+
+1. **CantoCoach** — Hong Kong Cantonese tutor who roasts you (Qwen3-0.6B)
+2. **Interview Coach** — Coding interview coach, strict, gives hints (Qwen3-0.6B)
+3. **Anime Storyteller** — Short anime stories with cliffhangers (Qwen3-0.6B)
+4. **HK Food Guide** — Cha chaan teng / dai pai dong recommendations (Qwen3-0.6B)
+5. **Gym Bro** — Motivational gym coach, funny (Qwen3-0.6B)
+
+CantoCoach also includes a labeled live demo: it uses a real trained model only when a local Ollama model is connected; otherwise it shows a **Coach simulation** and labels it clearly.
+
+## Training test results
+
+Real local proof run (Apple M4, MPS, PyTorch 2.15, 1 epoch, 450 train / 50 eval, Qwen3-0.6B + LoRA r=16):
+
+- **Training time:** 12.61 minutes (756.7s)
+- **Train loss:** 1.239
+- **Merged model size:** 1.204 GB (fp16 safetensors); GGUF Q4_K_M export target ~400–500 MB
+- **Result:** base model gave generic/wrong/degenerate answers; trained CantoCoach shifted to persona-style Cantonese coaching with concrete drills and roasts (see full BEFORE/AFTER in [TRAINING-TEST.md](./TRAINING-TEST.md)).
+
+Colab notebook path (supported): 3 epochs on a free T4 GPU, ~20–30 min for Qwen3-0.6B, exports `model.gguf` for Ollama.
+
 ## Tech stack
 
-- Next.js 15 (App Router) + TypeScript - note: the brief said Next 14, but Astryx requires React 19,
-  and Next 15 is the App Router release that supports React 19. Everything else is unchanged.
+- Next.js 15 (App Router) + TypeScript — Astryx requires React 19; Next 15 is the App Router release that supports it.
 - Tailwind CSS v4
-- [Astryx Design System](https://www.npmjs.com/package/@astryxdesign/core) - Button, TextArea, TextInput,
-  Selector, Card, Table, Dialog, Banner, Badge
+- [Astryx Design System](https://www.npmjs.com/package/@astryxdesign/core)
 - Google Gemini API (`gemini-2.0-flash` by default, override with `GEMINI_MODEL`)
 - JSZip for packaging
 
@@ -68,6 +98,8 @@ Training happens in Colab, not in this app. The notebook exports a GGUF Q4_K_M y
 | `/api/download` | POST | Builds and returns the ZIP pack |
 | `/api/colab` | POST | Returns the notebook with the dataset embedded |
 | `/api/chat` | POST | Coach role-plays the Trainee for the 5-message preview |
+| `/api/gallery-download` | GET | Downloads a ready-made gallery ZIP (no Gemini) |
+| `/api/gallery-chat` | POST | CantoCoach demo (real Ollama model if configured, else labeled simulation) |
 
 There is no database and no auth. Packs live in the browser's `localStorage`.
 
@@ -80,9 +112,10 @@ Works on Vercel out of the box:
 Set `GEMINI_API_KEY` in the Vercel project environment variables. The API routes run on Node.js and
 declare `maxDuration = 60` for the larger Gemini batches.
 
-## Notes and limits (V1)
+## Notes and limits
 
 - No login, payments, or database - one browser at a time.
 - No GPU training inside the app - the Colab notebook does the heavy lifting.
 - Qwen3 models only: 0.6B, 1.7B, 4B.
-- The chat preview is the Coach simulating the Trainee, not the trained model.
+- The chat preview is the Coach simulating the Trainee, not the trained model (unless a real local Ollama model is connected for the gallery demo).
+- Gallery datasets are pre-generated and checked into `data/gallery/`.
