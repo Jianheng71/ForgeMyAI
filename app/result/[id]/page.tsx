@@ -55,6 +55,8 @@ export default function ResultPage() {
 
   // Fill the dataset to 500 in the background, 50 pairs at a time.
   // Runs once per pack; the download route tops up anything still missing.
+  // Each batch is retried once. If we still fall short, say so instead of
+  // quietly presenting a partial dataset.
   useEffect(() => {
     if (!pack || batchesStarted.current) return;
     if (pack.samples.length + pack.extraPairs.length >= pack.targetCount) return;
@@ -62,31 +64,64 @@ export default function ResultPage() {
 
     (async () => {
       let current = pack;
+      let short = false;
       while (current.samples.length + current.extraPairs.length < current.targetCount) {
-        try {
-          const response = await fetch('/api/generate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              mode: 'batch',
-              persona: current.persona,
-              existingQuestions: [...current.samples, ...current.extraPairs].map((pair) => pair.question),
-              count: 50,
-            }),
-          });
-          if (!response.ok) break;
-          const data = await response.json();
-          const pairs: QAPair[] = Array.isArray(data.pairs) ? data.pairs : [];
-          if (pairs.length === 0) break;
-          const remainingCount = current.targetCount - (current.samples.length + current.extraPairs.length);
-          const pairsToAdd = pairs.slice(0, Math.max(0, remainingCount));
-          if (pairsToAdd.length === 0) break;
-          current = { ...current, extraPairs: [...current.extraPairs, ...pairsToAdd] };
-          setPack(current);
-          savePack(current);
-        } catch {
+        const have = current.samples.length + current.extraPairs.length;
+        let pairs: QAPair[] = [];
+        let lastFailure = '';
+
+        // One retry per batch: network blips and a single 429/5xx should not
+        // strand the user at 120 rows.
+        for (let attempt = 0; attempt < 2 && pairs.length === 0; attempt++) {
+          if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000));
+          try {
+            const response = await fetch('/api/generate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                mode: 'batch',
+                persona: current.persona,
+                existingQuestions: [...current.samples, ...current.extraPairs].map((pair) => pair.question),
+                count: 50,
+              }),
+            });
+            if (!response.ok) {
+              const data = await response.json().catch(() => null);
+              lastFailure =
+                (data && typeof data.error === 'string' && data.error) ||
+                'Generation failed, try again';
+              continue;
+            }
+            const data = await response.json();
+            pairs = Array.isArray(data.pairs) ? data.pairs : [];
+            if (pairs.length === 0) {
+              lastFailure = 'Generation failed, try again';
+            }
+          } catch {
+            lastFailure = 'Generation failed, try again';
+          }
+        }
+
+        if (pairs.length === 0) {
+          if (have < current.targetCount) {
+            setActionError(lastFailure || 'Generation failed, try again');
+          }
+          short = true;
           break;
         }
+
+        const remainingCount = current.targetCount - (current.samples.length + current.extraPairs.length);
+        const pairsToAdd = pairs.slice(0, Math.max(0, remainingCount));
+        if (pairsToAdd.length === 0) break;
+        current = { ...current, extraPairs: [...current.extraPairs, ...pairsToAdd] };
+        setPack(current);
+        savePack(current);
+      }
+
+      // Demo Mode fills from the local fallback, so a shortfall there is a bug
+      // too - report it rather than shipping a thin dataset.
+      if (!short && current.samples.length + current.extraPairs.length < current.targetCount) {
+        setActionError('Generation failed, try again');
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -179,7 +214,13 @@ export default function ResultPage() {
 
   async function copyShareLink() {
     if (!pack) return;
-    const url = `${window.location.origin}/create?prompt=${encodeURIComponent(pack.input.idea)}`;
+    // Carry prompt + model + personality so the link restores all three.
+    const params = new URLSearchParams();
+    params.set('prompt', pack.input.idea);
+    params.set('model', pack.input.baseModel);
+    params.set('personality', pack.input.personality);
+    params.set('language', pack.input.language);
+    const url = `${window.location.origin}/create?${params.toString()}`;
     try {
       await navigator.clipboard.writeText(url);
       setHasShared(true);

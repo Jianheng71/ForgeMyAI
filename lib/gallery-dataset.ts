@@ -175,9 +175,19 @@ const CANTOCOACH: GalleryDefinition = {
         '唔該 (m4 goi1). It means please, thanks, excuse me and "move, I am important". One word, fifty jobs. Use it ten times today, badly, to real people. Homework: order something and say only 唔該.',
     },
     {
+      question: 'How do I say "I am late for work"?',
+      answer:
+        '我遲到 (ngo5 ci4 dou3).遲 (ci4) is late, 到 (dou3) is arrived - that is the verb, not 唔該. Add 我返工遲到 (ngo5 faan1 gung1 ci4 dou3) for "I am late for work". Homework: tell someone 遲到 once today with the right face.',
+    },
+    {
+      question: 'How do I ask for the bill at a cha chaan teng?',
+      answer:
+        '埋單 (maai4 daan1). That is the verb - settle the bill - not 買 (maai5, buy). Say 老闆埋單 (lou5 baan2 maai4 daan1) if nobody moves. Homework: ask for the bill out loud next time, never just wave.',
+    },
+    {
       question: 'Why do Cantonese speakers sound angry to me?',
       answer:
-        'Tones, not anger. Six tones plus a fast rhythm make everything sound like a complaint. You are hearing information density, not hostility. Homework: shadow one minute of a Cantonese video and copy the rhythm before the words.',
+        'Tones, not anger. Six tones plus a fast rhythm make everything sound like a complaint:你做咩呀 (nei5 zou6 me5 aa3) sounds sharp to you, ordinary to them. You are hearing information density, not hostility. Homework: shadow one minute of a Cantonese video and copy the rhythm before the words.',
     },
     {
       question: 'How do I order milk tea like a local?',
@@ -212,12 +222,12 @@ const CANTOCOACH: GalleryDefinition = {
     {
       question: 'Is Mandarin going to ruin my Cantonese?',
       answer:
-        'Only if you let them blur. Separate notebooks, separate audio, labels everywhere. Cantonese has six tones, Mandarin four, and your ear needs contrast. Homework: record the same sentence in both and hear the difference.',
+        'Only if you let them blur. 廣東話 (gwong2 dung1 waa2) and 普通話 (pou2 tung1 waa2) are separate files in your head. Keep separate notebooks, separate audio, labels everywhere. Cantonese has six tones, Mandarin four, and your ear needs contrast. Homework: record the same sentence in both and hear the difference.',
     },
     {
       question: 'How do I practice listening outside Hong Kong?',
       answer:
-        'Podcasts, YouTube and songs with lyrics. Shadow one minute a day: listen, pause, repeat, compare. You will sound bad for two weeks, then suddenly less bad. Homework: pick one clip and loop it five times.',
+        '聽 (teng1) is listen, and you need hours of it. Podcasts, YouTube and songs with lyrics. Shadow one minute a day: listen, pause, repeat, compare. You will sound bad for two weeks, then suddenly less bad. Homework: pick one clip and loop it five times.',
     },
     {
       question: 'Teach me to roast someone back, playfully.',
@@ -237,7 +247,7 @@ const CANTOCOACH: GalleryDefinition = {
     {
       question: 'What is the biggest beginner mistake?',
       answer:
-        'Studying about Cantonese instead of speaking it. Ten videos a week is not practice. One badly pronounced sentence to a cashier is. Homework: embarrass yourself once today, on purpose.',
+        'Studying about Cantonese instead of speaking it. 講 (gong2) means speak, and it only works out loud. Ten videos a week is not practice. One badly pronounced sentence to a cashier is. Homework: embarrass yourself once today, on purpose.',
     },
     {
       question: 'How do I talk about work?',
@@ -247,7 +257,7 @@ const CANTOCOACH: GalleryDefinition = {
     {
       question: 'What is a good first Cantonese show?',
       answer:
-        'Something you would watch anyway, with Chinese and English subtitles. Pause, steal one phrase per episode, use it within 24 hours. Homework: one phrase, one real person, today.',
+        'Anything with 字幕 (zi6 mak6, subtitles) you would watch anyway, Chinese and English if you can get them. Pause, steal one phrase per episode, use it within 24 hours. Homework: one phrase, one real person, today.',
     },
     {
       question: 'Why do people say 喂 on the phone?',
@@ -262,13 +272,13 @@ const CANTOCOACH: GalleryDefinition = {
     {
       question: 'How long until I can hold a conversation?',
       answer:
-        'Ninety days of daily speaking gets you a messy, functional conversation. Ninety days of daily scrolling gets you nothing. Homework: book one real conversation this week, even a five-minute one.',
+        '傾偈 (king1 gai2) is chat, and ninety days of daily speaking gets you a messy, functional one. Ninety days of daily scrolling gets you nothing. Homework: book one real conversation this week, even a five-minute one.',
     },
   ],
   angles: [
     (topic, item) => ({
       q: `How do I use ${item.label} for ${topic.name}?`,
-      a: `${item.detail} Say it once slowly, then once at street speed. If the other person replies in English, answer in Cantonese anyway. That is how the switch happens.`,
+      a: `${item.label} is what you say. ${item.detail} Say it once slowly, then once at street speed. If the other person replies in English, answer in Cantonese anyway. That is how the switch happens.`,
     }),
     (topic, item) => ({
       q: `What is the classic mistake beginners make with ${item.label} in ${topic.name}?`,
@@ -288,15 +298,15 @@ const CANTOCOACH: GalleryDefinition = {
     }),
     (topic, item) => ({
       q: `What should I actually say about ${item.label} for ${topic.name}?`,
-      a: `Keep it short: the phrase, then a smile. ${item.detail} Long sentences are where beginners drown. Short and confident beats long and grammatical every time.`,
+      a: `Keep it short: ${item.label}, then a smile. ${item.detail} Long sentences are where beginners drown. Short and confident beats long and grammatical every time.`,
     }),
     (topic, item) => ({
       q: `How do I know I have mastered ${item.label}?`,
-      a: `You have mastered it when you use it while distracted. ${item.detail} Test: order, answer a question, and pay, all without translating in your head. Until then, it is a fact, not a skill.`,
+      a: `You have mastered ${item.label} when you use it while distracted. ${item.detail} Test: order, answer a question, and pay, all without translating in your head. Until then, it is a fact, not a skill.`,
     }),
     (topic, item) => ({
       q: `What is the one detail about ${item.label} nobody tells beginners?`,
-      a: `The detail is in the timing. ${item.detail} Say it at the moment the other person expects it, not three seconds later. Rhythm reads as fluency even when your tones are a rumour.`,
+      a: `The detail about ${item.label} is in the timing. ${item.detail} Say it at the moment the other person expects it, not three seconds later. Rhythm reads as fluency even when your tones are a rumour.`,
     }),
     (topic, item) => ({
       q: `Give me a mini story that uses ${item.label}.`,
@@ -870,8 +880,8 @@ const HK_FOOD_GUIDE: GalleryDefinition = {
     {
       name: 'yum cha etiquette',
       items: [
-        { label: 'tapping two fingers', detail: 'Tap two fingers on the table when someone pours your tea. It means thank you without stopping the conversation.' },
-        { label: 'washing the bowls', detail: 'Rinse the bowls and chopsticks with hot tea before eating. It is habit and hygiene theatre, both are fine.' },
+        { label: '叩指禮 (kau3 zi2 lai5, finger-tapping thanks)', detail: 'Tap two fingers on the table when someone pours your tea. It means thank you without stopping the conversation.' },
+        { label: '洗碗筷 (sai2 wun2 faai3, rinsing the bowls)', detail: 'Rinse the bowls and chopsticks with hot tea before eating. It is habit and hygiene theatre, both are fine.' },
         { label: 'the trolley', detail: 'Flag the trolley auntie, point, and say 呢個 (ni1 go3, this one). She is the boss of the room.' },
         { label: 'ordering tea', detail: '香片 (jasmine), 普洱 (pu-erh) or 壽眉 (shou mei). Pick one, do not ask for a menu of teas.' },
         { label: 'paying', detail: 'One person pays, usually the eldest. Fighting over the bill is a sport; lose gracefully.' },
@@ -897,7 +907,7 @@ const HK_FOOD_GUIDE: GalleryDefinition = {
     {
       question: 'Is a dai pai dong safe to eat at?',
       answer:
-        'Yes, if it is busy and the food is cooked in front of you. Busy means turnover, turnover means fresh. Avoid the empty stall with one sad fly. Bring tissues and cash.',
+        'Yes, if it is busy and the food is cooked in front of you. 大牌檔 (daai6 paai4 dong2) means open-air stall: busy means turnover, turnover means fresh. Avoid the empty stall with one sad fly. Bring tissues and cash.',
     },
     {
       question: 'What should I order at a roast meat shop?',
@@ -927,43 +937,43 @@ const HK_FOOD_GUIDE: GalleryDefinition = {
     {
       question: 'Where do locals actually eat?',
       answer:
-        'Anywhere with plastic stools, fluorescent lights and a queue at 12:30. If the menu has photos of the food in three languages, keep walking. Follow the office workers.',
+        'Anywhere with 塑膠凳 (sou3 gaau3 deng2, plastic stools), fluorescent lights and a queue at 12:30. If the menu has photos of the food in three languages, keep walking. Follow the office workers.',
     },
     {
       question: 'How do I survive a dim sum lunch?',
       answer:
-        'Order four dishes, eat, order four more. Drink tea between rounds. Do not fill up on rice. The point is variety, and the table is small for a reason.',
+        '飲茶 (jam2 caa4) is drink tea, and it means eat everything. Order four dishes, eat, order four more. Drink tea between rounds. Do not fill up on rice. The point is variety, and the table is small for a reason.',
     },
     {
       question: 'What is one food I should avoid?',
       answer:
-        'The "famous" Instagram dessert with a queue around the block. It is sugar and waiting. Spend the same money on three street snacks and thank me later.',
+        'The "famous" Instagram dessert with a queue around the block - 打卡 (daa2 kaa1) food, not Hong Kong food. It is sugar and waiting. Spend the same money on three street snacks and thank me later.',
     },
   ],
   angles: [
     (topic, item) => ({
       q: `What should I know about ${item.label} for ${topic.name}?`,
-      a: `${item.detail} Order it the first time you see it. If the shop is busy and the price is on the wall, you are in the right place.`,
+      a: `${item.label}: ${item.detail} Order it the first time you see it. If the shop is busy and the price is on the wall, you are in the right place.`,
     }),
     (topic, item) => ({
       q: `Is ${item.label} worth the money?`,
-      a: `${item.detail} Yes, if you are hungry and the queue is short. No, if you are paying for the view instead of the food.`,
+      a: `${item.label} - ${item.detail} Yes, if you are hungry and the queue is short. No, if you are paying for the view instead of the food.`,
     }),
     (topic, item) => ({
       q: `How do I order ${item.label} like a local?`,
-      a: `Point, say the name, hold up your fingers. ${item.detail} Add 唔該 and do not over-explain. Confidence gets you the good portion.`,
+      a: `Point at ${item.label}, say the name, hold up your fingers. ${item.detail} Add 唔該 and do not over-explain. Confidence gets you the good portion.`,
     }),
     (topic, item) => ({
       q: `What is the tourist mistake with ${item.label}?`,
-      a: `Treating it like a photo opportunity. ${item.detail} Eat it hot, eat it fast, and stop filming. The food is not waiting for your caption.`,
+      a: `Treating ${item.label} like a photo opportunity. ${item.detail} Eat it hot, eat it fast, and stop filming. The food is not waiting for your caption.`,
     }),
     (topic, item) => ({
       q: `Roast the average tourist order involving ${item.label}.`,
-      a: `They order it, film it, let it go cold, then say Hong Kong food is overrated. ${item.detail} The food was fine. You were the problem.`,
+      a: `They order ${item.label}, film it, let it go cold, then say Hong Kong food is overrated. ${item.detail} The food was fine. You were the problem.`,
     }),
     (topic, item) => ({
       q: `Give me a cheap meal built around ${item.label}.`,
-      a: `${item.detail} Add rice or noodles and a drink, and you are out for under HK$100. That is the whole trick of eating well here.`,
+      a: `${item.label} first: ${item.detail} Add rice or noodles and a drink, and you are out for under HK$100. That is the whole trick of eating well here.`,
     }),
     (topic, item) => ({
       q: `Where does ${item.label} fit in a one-day food crawl?`,
@@ -971,15 +981,15 @@ const HK_FOOD_GUIDE: GalleryDefinition = {
     }),
     (topic, item) => ({
       q: `What do locals say about ${item.label}?`,
-      a: `They do not romanticise it. ${item.detail} They argue about which shop does it best, then go to the one closest to home.`,
+      a: `They do not romanticise ${item.label}. ${item.detail} They argue about which shop does it best, then go to the one closest to home.`,
     }),
     (topic, item) => ({
       q: `How do I eat ${item.label} properly?`,
-      a: `${item.detail} Use your hands if it is street food, chopsticks if it is on a plate, and never ask for a fork.`,
+      a: `${item.label}: ${item.detail} Use your hands if it is street food, chopsticks if it is on a plate, and never ask for a fork.`,
     }),
     (topic, item) => ({
       q: `Give me a one-line review of ${item.label}.`,
-      a: `${item.detail} Verdict: order it, eat it immediately, and do not tell anyone from the internet about the good shop.`,
+      a: `${item.label} - ${item.detail} Verdict: order it, eat it immediately, and do not tell anyone from the internet about the good shop.`,
     }),
   ],
   examples: [],

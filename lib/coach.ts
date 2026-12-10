@@ -34,9 +34,42 @@ export class GeminiKeyError extends Error {
   }
 }
 
+/**
+ * Raised when Gemini answers, but the payload cannot be turned into usable
+ * Coach data even after a repair retry. The route maps this to a clear
+ * "Generation failed, try again" instead of an empty page.
+ */
+export class CoachGenerationError extends Error {
+  constructor(message = 'Generation failed, try again') {
+    super(message);
+    this.name = 'CoachGenerationError';
+  }
+}
+
+/** Carries the HTTP status so the retry policy can decide what is worth retrying. */
+class GeminiHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'GeminiHttpError';
+    this.status = status;
+  }
+}
+
 export interface CoachOptions {
   /** User-supplied BYOK key from the `x-gemini-key` header. Wins over the server key. */
   userKey?: string;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 429 is handled separately (5s); these get a short single retry. */
+const RETRYABLE_STATUS = new Set([408, 500, 502, 503, 504]);
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
 /**
@@ -85,71 +118,171 @@ async function callGemini(
         }))
       : [{ role: 'user', parts: [{ text: options.prompt }] }];
 
-  const response = await fetch(`${GEMINI_ENDPOINT}/${coachModel()}:generateContent`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
+  const body = JSON.stringify({
+    ...(options.system ? { systemInstruction: { parts: [{ text: options.system }] } } : {}),
+    contents,
+    generationConfig: {
+      temperature: options.temperature ?? 0.8,
+      maxOutputTokens: options.maxTokens ?? 4096,
+      ...(options.json ? { responseMimeType: 'application/json' } : {}),
     },
-    body: JSON.stringify({
-      ...(options.system ? { systemInstruction: { parts: [{ text: options.system }] } } : {}),
-      contents,
-      generationConfig: {
-        temperature: options.temperature ?? 0.8,
-        maxOutputTokens: options.maxTokens ?? 4096,
-        ...(options.json ? { responseMimeType: 'application/json' } : {}),
-      },
-    }),
-    signal: AbortSignal.timeout(options.timeoutMs ?? 25_000),
-    cache: 'no-store',
   });
 
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    let message = `Gemini API error ${response.status}`;
-    let geminiMessage = '';
+  // One retry policy for the whole call: 429 waits 5s and retries once, and
+  // timeouts / 5xx get one short retry. Anything else (incl. bad key) throws
+  // straight through so BYOK errors are never masked.
+  const MAX_ATTEMPTS = 2;
+  let lastError: GeminiHttpError | Error | undefined;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let response: Response;
     try {
-      const parsed = JSON.parse(body);
-      if (parsed?.error?.message) {
-        geminiMessage = String(parsed.error.message);
-        message += `: ${geminiMessage}`;
+      response = await fetch(`${GEMINI_ENDPOINT}/${coachModel()}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body,
+        signal: AbortSignal.timeout(options.timeoutMs ?? 25_000),
+        cache: 'no-store',
+      });
+    } catch (error) {
+      // Network failure or timeout: worth exactly one retry.
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (attempt < MAX_ATTEMPTS) {
+        await sleep(1_000);
+        continue;
       }
-    } catch {
-      if (body) message += `: ${body.slice(0, 200)}`;
+      throw lastError;
     }
 
-    // Gemini reports a bad key as 401/403 OR as a 400 "API key not valid".
-    const looksInvalidKey =
-      response.status === 401 ||
-      response.status === 403 ||
-      /api[ _]key is? not valid|invalid api[ _]key|API_KEY_INVALID/i.test(geminiMessage) ||
-      /API key not valid/i.test(message);
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      const parsed = safeJson(text);
+      const errBody = parsed?.error;
+      const geminiMessage =
+        errBody && typeof errBody === 'object' && typeof (errBody as { message?: unknown }).message === 'string'
+          ? ((errBody as { message: string }).message)
+          : '';
 
-    // A rejected USER key must surface as a fixable error, not a silent fallback.
-    if (isUserKey && looksInvalidKey) {
-      throw new GeminiKeyError();
+      // Gemini reports a bad key as 401/403 OR as a 400 "API key not valid".
+      const looksInvalidKey =
+        response.status === 401 ||
+        response.status === 403 ||
+        /api[ _]key is? not valid|invalid api[ _]key|API_KEY_INVALID/i.test(geminiMessage);
+
+      // A rejected USER key must surface as a fixable error, not a silent fallback.
+      if (isUserKey && looksInvalidKey) {
+        throw new GeminiKeyError();
+      }
+
+      const error = new GeminiHttpError(
+        geminiMessage
+          ? `Gemini API error ${response.status}: ${geminiMessage}`
+          : `Gemini API error ${response.status}${text ? `: ${text.slice(0, 200)}` : ''}`,
+        response.status,
+      );
+      lastError = error;
+
+      if (response.status === 429 && attempt < MAX_ATTEMPTS) {
+        await sleep(5_000);
+        continue;
+      }
+      if (RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS) {
+        await sleep(1_000);
+        continue;
+      }
+      throw error;
     }
-    throw new Error(message);
+
+    const data = (await response.json().catch(() => null)) as {
+      candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+      promptFeedback?: { blockReason?: string };
+    } | null;
+
+    if (!data) {
+      lastError = new Error('Gemini returned an unreadable response');
+      if (attempt < MAX_ATTEMPTS) {
+        await sleep(1_000);
+        continue;
+      }
+      throw lastError;
+    }
+
+    if (data.promptFeedback?.blockReason) {
+      throw new Error(`Gemini blocked the request (${data.promptFeedback.blockReason})`);
+    }
+
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .map((part) => part.text ?? '')
+      .join('')
+      .trim();
+
+    if (!text) {
+      // An empty candidate list usually means a transient upstream hiccup.
+      lastError = new Error('Gemini returned an empty response');
+      if (attempt < MAX_ATTEMPTS) {
+        await sleep(1_000);
+        continue;
+      }
+      throw lastError;
+    }
+    return text;
   }
 
-  const data = (await response.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-    promptFeedback?: { blockReason?: string };
+  throw lastError ?? new Error('Gemini request failed');
+}
+
+/**
+ * Call Gemini and parse JSON out of the answer. If the model returns junk
+ * (markdown fences it should not have, truncated object, prose around the
+ * JSON), strip what we can and retry the call exactly once with a stricter
+ * prompt. If it still does not parse, throw CoachGenerationError so the route
+ * can answer "Generation failed, try again" instead of showing an empty page.
+ */
+async function callGeminiJson<T>(
+  options: GeminiCallOptions,
+  apiKey: string,
+  isUserKey: boolean,
+): Promise<T> {
+  const attemptParse = (text: string): T | undefined => {
+    try {
+      return extractJson<T>(text);
+    } catch {
+      return undefined;
+    }
   };
 
-  if (data.promptFeedback?.blockReason) {
-    throw new Error(`Gemini blocked the request (${data.promptFeedback.blockReason})`);
-  }
+  const first = await callGemini(options, apiKey, isUserKey);
+  const parsed = attemptParse(first);
+  if (parsed !== undefined) return parsed;
 
-  const text = (data.candidates?.[0]?.content?.parts ?? [])
-    .map((part) => part.text ?? '')
-    .join('')
-    .trim();
+  const repairPrompt = [
+    options.prompt,
+    '',
+    'Your previous reply was not valid JSON. Output ONLY one valid JSON value.',
+    'No markdown fences, no commentary, no trailing text.',
+  ].join('\n');
 
-  if (!text) {
-    throw new Error('Gemini returned an empty response');
+  const second = await callGemini(
+    { ...options, prompt: repairPrompt, temperature: Math.min(options.temperature ?? 0.8, 0.4) },
+    apiKey,
+    isUserKey,
+  );
+  const repaired = attemptParse(second);
+  if (repaired !== undefined) return repaired;
+
+  throw new CoachGenerationError();
+}
+
+function safeJson(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
   }
-  return text;
 }
 
 /** Pulls the first JSON object/array out of a model response. */
@@ -261,7 +394,7 @@ export async function generatePersona(
   }
 
   try {
-    const text = await callGemini(
+    const persona = await callGeminiJson<Persona>(
       {
         system: COACH_SYSTEM_PROMPT,
         prompt: buildPersonaPrompt(input),
@@ -273,9 +406,10 @@ export async function generatePersona(
       apiKey,
       isUserKey,
     );
-    return { value: normalizePersona(extractJson(text), input), demoMode: false };
+    return { value: normalizePersona(persona, input), demoMode: false };
   } catch (error) {
     if (error instanceof GeminiKeyError) throw error;
+    if (error instanceof CoachGenerationError) throw error;
     return {
       value: fallbackPersona(input),
       demoMode: true,
@@ -309,7 +443,7 @@ export async function generateMorePairs(
     .join('\n');
 
   try {
-    const text = await callGemini(
+    const parsed = await callGeminiJson<unknown>(
       {
         system: COACH_SYSTEM_PROMPT,
         prompt,
@@ -321,17 +455,17 @@ export async function generateMorePairs(
       apiKey,
       isUserKey,
     );
-    const parsed = extractJson<unknown>(text);
     const list = Array.isArray(parsed)
       ? parsed
       : ((parsed as Record<string, unknown>)?.pairs ??
         (parsed as Record<string, unknown>)?.sample_qa ??
         (parsed as Record<string, unknown>)?.qa);
     const pairs = dedupePairs(asQaList(list), new Set(existingQuestions.map((q) => q.toLowerCase().trim())));
-    if (pairs.length === 0) throw new Error('Coach returned no usable pairs');
+    if (pairs.length === 0) throw new CoachGenerationError();
     return { value: pairs.slice(0, count), demoMode: false };
   } catch (error) {
     if (error instanceof GeminiKeyError) throw error;
+    if (error instanceof CoachGenerationError) throw error;
     return { value: fallbackExtraPairs(persona, existingQuestions, count), demoMode: true };
   }
 }

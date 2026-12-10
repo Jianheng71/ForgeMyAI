@@ -32,6 +32,12 @@ export function DownloadCounter() {
     };
   }, []);
 
-  if (count === null) return <Text color="secondary" justify="center">Packs downloaded: 0</Text>;
-  return <Text color="secondary" justify="center">{count} pack{count === 1 ? '' : 's'} downloaded</Text>;
+  // This counter lives in localStorage, so it only ever counts THIS browser's
+  // downloads. Label it honestly instead of implying a global total.
+  if (count === null) return <Text color="secondary" justify="center">Your downloads: 0</Text>;
+  return (
+    <Text color="secondary" justify="center">
+      Your downloads: {count}
+    </Text>
+  );
 }

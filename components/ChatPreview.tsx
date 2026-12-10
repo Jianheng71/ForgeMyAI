@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -66,9 +67,13 @@ export function ChatPreview({ persona }: { persona: Persona }) {
         <Heading level={2}>Chat preview</Heading>
         <Badge variant={remaining > 0 ? 'info' : 'neutral'} label={`${remaining} of ${MAX_USER_MESSAGES} messages left`} />
       </HStack>
-      <Text color="secondary" type="supporting">
-        The Coach is simulating how your Trainee will talk, using your system prompt. It is a preview, not the trained model.
-      </Text>
+
+      {/* Stays visible for the whole conversation, whatever is on screen. */}
+      <Banner
+        status="error"
+        title="PREVIEW - This is Coach pretending to be Trainee. Real trained model will sound different."
+        description="The Coach role-plays your Trainee so you can test the personality before training."
+      />
 
       <Card padding={4} elevation="low">
         <VStack gap={3} width="100%">
@@ -79,15 +84,20 @@ export function ChatPreview({ persona }: { persona: Persona }) {
               </Text>
             ) : (
               messages.map((message, index) => (
-                <div
-                  key={index}
-                  className={
-                    message.role === 'user'
-                      ? 'chat-bubble-user max-w-[85%] bg-neutral-900 px-4 py-2 text-white'
-                      : 'chat-bubble-ai max-w-[85%] bg-neutral-100 px-4 py-2 text-neutral-900'
-                  }
-                >
-                  <Text color="inherit">{message.content}</Text>
+                <div key={index} className="flex w-full flex-col gap-1">
+                  <Banner
+                    status="error"
+                    title="PREVIEW - This is Coach pretending to be Trainee. Real trained model will sound different."
+                  />
+                  <div
+                    className={
+                      message.role === 'user'
+                        ? 'chat-bubble-user max-w-[85%] bg-neutral-900 px-4 py-2 text-white'
+                        : 'chat-bubble-ai max-w-[85%] bg-neutral-100 px-4 py-2 text-neutral-900'
+                    }
+                  >
+                    <Text color="inherit">{message.content}</Text>
+                  </div>
                 </div>
               ))
             )}

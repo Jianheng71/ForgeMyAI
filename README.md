@@ -119,7 +119,7 @@ Real local proof run (Apple M4, MPS, PyTorch 2.15, 1 epoch, 450 train / 50 eval,
 
 - **Training time:** 12.61 minutes (756.7s)
 - **Train loss:** 1.239
-- **Merged model size:** 1.204 GB (fp16 safetensors); GGUF Q4_K_M export target ~400–500 MB
+- **Merged model size:** 1.204 GB (fp16 safetensors); GGUF Q4_K_M actually produced at **378.3 MB** (396,704,608 bytes, verified to load in Ollama)
 - **Result:** base model gave generic/wrong/degenerate answers; trained CantoCoach shifted to persona-style Cantonese coaching with concrete drills and roasts (see full BEFORE/AFTER in [TRAINING-TEST.md](./TRAINING-TEST.md)).
 
 Colab notebook path (supported): 3 epochs on a free T4 GPU, ~20–30 min for Qwen3-0.6B, exports `model.gguf` for Ollama.

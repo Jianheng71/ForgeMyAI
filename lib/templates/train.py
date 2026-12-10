@@ -100,4 +100,27 @@ model.save_pretrained_merged("merged_model", tokenizer, save_method="merged_16bi
 #    The file lands in model_gguf/ as *.gguf - rename it model.gguf.
 model.save_pretrained_gguf("model", tokenizer, quantization_method="q4_k_m")
 
-print("All done. Download the GGUF, rename it model.gguf, and keep it next to Modelfile.")
+# 8. Verify the export actually produced a GGUF - search all 3 locations,
+#    print the size, and fail loudly if nothing usable is there.
+import glob as _glob
+import os as _os
+
+_candidates = []
+for _pattern in ("model/**/*.gguf", "model_gguf/**/*.gguf", "*.gguf"):
+    for _path in sorted(_glob.glob(_pattern, recursive=True)):
+        _size = _os.path.getsize(_path)
+        print(f"found GGUF: {_path} ({_size / 1024 / 1024:.1f} MB)")
+        if _size > 0:
+            _candidates.append((_path, _size))
+
+if not _candidates:
+    raise RuntimeError(
+        "No GGUF found in any of: model/**/*.gguf, model_gguf/**/*.gguf, *.gguf. "
+        "The export did not run - check the training output above."
+    )
+
+_path, _size = max(_candidates, key=lambda item: item[1])
+with open(_path, "rb") as _fh:
+    if _fh.read(4) != b"GGUF":
+        raise RuntimeError(f"{_path} is not a valid GGUF file (bad magic bytes).")
+print(f"Ready: {_path} ({_size / 1024 / 1024:.0f} MB). Rename it model.gguf and keep it next to Modelfile.")

@@ -45,8 +45,34 @@ export default function CreatePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const prompt = new URLSearchParams(window.location.search).get('prompt');
+    // Shared links carry prompt + model + personality so opening one restores
+    // all three exactly as the sender had them.
+    const params = new URLSearchParams(window.location.search);
+    const prompt = params.get('prompt');
     if (prompt) setIdea(prompt);
+
+    const model = (params.get('model') ?? params.get('baseModel') ?? '').trim().toLowerCase();
+    if (model) {
+      const match = BASE_MODEL_OPTIONS.find(
+        (option) =>
+          option.value.toLowerCase() === model ||
+          option.value.toLowerCase().includes(model) ||
+          model.includes(option.value.toLowerCase().replace('qwen3-', '')),
+      );
+      if (match) setBaseModel(match.value as BaseModel);
+    }
+
+    const personalityParam = (params.get('personality') ?? '').trim().toLowerCase();
+    if (personalityParam) {
+      const match = PERSONALITY_OPTIONS.find((option) => option.value.toLowerCase() === personalityParam);
+      if (match) setPersonality(match.value as Personality);
+    }
+
+    const languageParam = (params.get('language') ?? '').trim().toLowerCase();
+    if (languageParam) {
+      const match = LANGUAGE_OPTIONS.find((option) => option.value.toLowerCase() === languageParam);
+      if (match) setLanguage(match.value as Language);
+    }
   }, []);
 
   async function handleGenerate() {

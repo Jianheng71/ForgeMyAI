@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { GeminiKeyError, generateMorePairs, generatePersona } from '@/lib/coach';
+import { CoachGenerationError, GeminiKeyError, generateMorePairs, generatePersona } from '@/lib/coach';
 import { asPersona } from '@/lib/payload';
 import {
   BASE_MODELS,
@@ -15,6 +15,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const INVALID_KEY_MESSAGE = 'Your key is invalid. Check AI Studio or remove key to use Demo Mode.';
+const FAILED_MESSAGE = 'Generation failed, try again';
 
 /** BYOK: the user's own key travels per-request in `x-gemini-key`. Never logged, never stored. */
 function userKeyFrom(request: Request): string | undefined {
@@ -27,7 +28,11 @@ function keyErrorResponse(caught: unknown): NextResponse {
   if (caught instanceof GeminiKeyError) {
     return NextResponse.json({ error: caught.message || INVALID_KEY_MESSAGE }, { status: 400 });
   }
-  return NextResponse.json({ error: INVALID_KEY_MESSAGE }, { status: 400 });
+  if (caught instanceof CoachGenerationError) {
+    return NextResponse.json({ error: FAILED_MESSAGE }, { status: 500 });
+  }
+  // Unknown failure: never blame the user's key for a server-side problem.
+  return NextResponse.json({ error: FAILED_MESSAGE }, { status: 500 });
 }
 
 export async function POST(request: Request) {
@@ -56,6 +61,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ pairs: result.value, demoMode: result.demoMode });
     } catch (caught) {
       if (caught instanceof GeminiKeyError) return keyErrorResponse(caught);
+      if (caught instanceof CoachGenerationError) {
+        return NextResponse.json({ error: FAILED_MESSAGE }, { status: 500 });
+      }
       return NextResponse.json({ error: 'The Coach could not generate more pairs.' }, { status: 500 });
     }
   }
