@@ -1,0 +1,254 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { finalizePairs, toDatasetJsonl } from './dataset';
+import { CreateInput, Persona, QAPair, TARGET_DATASET_SIZE, modelIdFor } from './types';
+
+export interface PackPayload {
+  input: CreateInput;
+  persona: Persona;
+  samples: QAPair[];
+  extraPairs: QAPair[];
+}
+
+const TEMPLATE_DIR = path.join(process.cwd(), 'lib', 'templates');
+
+function readTemplate(name: string): string {
+  return fs.readFileSync(path.join(TEMPLATE_DIR, name), 'utf8');
+}
+
+function render(template: string, values: Record<string, string>): string {
+  return template.replace(/\{\{([A-Z0-9_]+)\}\}/g, (match, key: string) => values[key] ?? match);
+}
+
+export function slugify(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'my-ai';
+}
+
+export function buildDataset(payload: PackPayload): QAPair[] {
+  return finalizePairs(payload.persona, payload.samples, payload.extraPairs, TARGET_DATASET_SIZE);
+}
+
+function templateValues(payload: PackPayload): Record<string, string> {
+  return {
+    PERSONA_NAME: payload.persona.persona_name,
+    MODEL_ID: modelIdFor(payload.input.baseModel),
+    BASE_MODEL_LABEL: payload.input.baseModel,
+  };
+}
+
+export function renderTrainPy(payload: PackPayload): string {
+  return render(readTemplate('train.py'), templateValues(payload));
+}
+
+export function buildTrainingConfig(payload: PackPayload): string {
+  return [
+    '# ForgeMyAI LoRA training config - consumed by train.py',
+    `base_model: ${modelIdFor(payload.input.baseModel)}`,
+    `base_model_label: ${payload.input.baseModel}`,
+    `persona: ${JSON.stringify(payload.persona.persona_name)}`,
+    `dataset: dataset.jsonl`,
+    `dataset_size: ${TARGET_DATASET_SIZE}`,
+    '',
+    'lora:',
+    '  r: 16',
+    '  alpha: 32',
+    '  dropout: 0.0',
+    '  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]',
+    '',
+    'training:',
+    '  epochs: 3',
+    '  learning_rate: 2.0e-4',
+    '  batch_size: 4',
+    '  gradient_accumulation_steps: 4',
+    '  max_seq_length: 2048',
+    '  warmup_steps: 5',
+    '  optimizer: adamw_8bit',
+    '  lr_scheduler_type: linear',
+    '  seed: 3407',
+    '',
+    'export:',
+    '  merge_adapter: true',
+    '  quantization: q4_k_m',
+    '  gguf_filename: model.gguf',
+    '',
+  ].join('\n');
+}
+
+export function buildModelfile(payload: PackPayload): string {
+  const safePrompt = payload.persona.system_prompt.replace(/"""/g, '" " "');
+  return render(readTemplate('Modelfile.template'), { SYSTEM_PROMPT: safePrompt });
+}
+
+function buildInstallSh(): string {
+  return `#!/usr/bin/env bash
+# ForgeMyAI installer - builds your AI in Ollama and starts a chat.
+set -e
+
+cd "$(dirname "$0")"
+
+# 1. Unzip the pack (skip if you already extracted it).
+#    unzip ForgeMyAI-*.zip -d my-ai
+#    cd my-ai
+
+# 2. Ollama must be installed: https://ollama.com/download
+if ! command -v ollama >/dev/null 2>&1; then
+  echo "Ollama is not installed. Get it at https://ollama.com/download"
+  exit 1
+fi
+
+if [ ! -f model.gguf ]; then
+  echo "model.gguf is missing. Train your model in Colab first (see README.md), then put model.gguf here."
+  exit 1
+fi
+
+# 3. Build the model from the Modelfile.
+ollama create my-ai -f Modelfile
+
+# 4. Chat with your AI.
+ollama run my-ai
+`;
+}
+
+function buildInstallBat(): string {
+  return `@echo off
+REM ForgeMyAI installer for Windows - builds your AI in Ollama and starts a chat.
+cd /d "%~dp0"
+
+REM 1. Unzip the pack first (right-click -> Extract All) if you have not already.
+
+REM 2. Ollama must be installed: https://ollama.com/download
+where ollama >nul 2>nul
+if errorlevel 1 (
+  echo Ollama is not installed. Get it at https://ollama.com/download
+  pause
+  exit /b 1
+)
+
+if not exist model.gguf (
+  echo model.gguf is missing. Train your model in Colab first - see README.md.
+  pause
+  exit /b 1
+)
+
+REM 3. Build the model from the Modelfile.
+ollama create my-ai -f Modelfile
+if errorlevel 1 exit /b 1
+
+REM 4. Chat with your AI.
+ollama run my-ai
+`;
+}
+
+function buildPackReadme(payload: PackPayload): string {
+  const name = payload.persona.persona_name;
+  return `# ${name} - your own AI
+
+Built with **ForgeMyAI**. This pack contains everything you need to train and run your own small AI on your own computer.
+
+## What is inside
+
+| File | What it is |
+| --- | --- |
+| \`dataset.jsonl\` | 500 Q&A training pairs, written by the Coach in your persona's style. |
+| \`training-config.yaml\` | The LoRA settings (r=16, alpha=32, 3 epochs, lr 2e-4, batch size 4). |
+| \`train.py\` | The Unsloth training script for **${payload.input.baseModel}**. |
+| \`colab-notebook.ipynb\` | A one-click notebook: install, train, export GGUF, download. |
+| \`Modelfile\` | Tells Ollama how to run your model (system prompt + temperature 0.7). |
+| \`install.sh\` | macOS/Linux installer: builds the model and starts a chat. |
+| \`install.bat\` | Windows installer: same thing. |
+| \`README.md\` | This file. |
+
+## Step 1 - Train in Colab (about 30 minutes)
+
+1. Go to [colab.research.google.com](https://colab.research.google.com) and sign in.
+2. Click **Runtime -> Change runtime type -> T4 GPU** (free).
+3. Upload \`colab-notebook.ipynb\` (**File -> Upload notebook**).
+4. Your dataset is already inside the notebook - no extra upload needed.
+5. Click **Runtime -> Run all**. Wait for the last cell to download \`model.gguf\`.
+
+> Prefer to do it by hand? \`!pip install unsloth\`, upload \`dataset.jsonl\` and \`train.py\`, then run \`!python train.py\`.
+
+## Step 2 - Install the ZIP
+
+1. Unzip this pack into a folder.
+2. Put the \`model.gguf\` you downloaded from Colab in that same folder.
+3. Install [Ollama](https://ollama.com/download) if you have not already.
+4. Run the installer:
+   - **macOS / Linux:** \`./install.sh\`
+   - **Windows:** double-click \`install.bat\`
+
+The installer runs \`ollama create my-ai -f Modelfile\` and then starts your AI.
+
+## Step 3 - Chat
+
+\`\`\`bash
+ollama run my-ai
+\`\`\`
+
+Type a message, press Enter. That is it - your AI runs offline on your machine.
+
+Want to rebuild it later? \`ollama create my-ai -f Modelfile\` again after changing the Modelfile.
+
+## Troubleshooting
+
+- **"Ollama is not installed"** - install it from https://ollama.com/download and reopen the terminal.
+- **"model.gguf is missing"** - finish the Colab notebook and move the downloaded file next to \`Modelfile\`.
+- **Training runs out of memory** - use the smaller base model, or make \`per_device_train_batch_size\` 2 in \`train.py\`.
+- **Colab says no GPU** - Runtime -> Change runtime type -> T4 GPU, then reconnect.
+
+Made with ForgeMyAI. Your model, your machine, your rules.
+`;
+}
+
+function splitLines(text: string): string[] {
+  const lines = text.match(/[^\n]*\n|[^\n]+/g);
+  return lines ?? [''];
+}
+
+export function buildNotebook(payload: PackPayload): string {
+  const pairs = buildDataset(payload);
+  const jsonl = toDatasetJsonl(pairs, payload.persona.system_prompt);
+  const datasetB64 = Buffer.from(jsonl, 'utf8').toString('base64');
+  const notebook = JSON.parse(readTemplate('colab-notebook.ipynb')) as {
+    cells: { source: string | string[] }[];
+  };
+
+  const values = {
+    ...templateValues(payload),
+    DATASET_B64: datasetB64,
+    TRAIN_CODE: renderTrainPy(payload),
+  };
+
+  for (const cell of notebook.cells) {
+    const source = Array.isArray(cell.source) ? cell.source.join('') : cell.source;
+    cell.source = splitLines(render(source, values));
+  }
+
+  return JSON.stringify(notebook, null, 2);
+}
+
+export async function buildZip(payload: PackPayload): Promise<Buffer> {
+  const pairs = buildDataset(payload);
+  const jsonl = toDatasetJsonl(pairs, payload.persona.system_prompt);
+
+  const zip = new JSZip();
+  zip.file('dataset.jsonl', jsonl);
+  zip.file('training-config.yaml', buildTrainingConfig(payload));
+  zip.file('train.py', renderTrainPy(payload));
+  zip.file('colab-notebook.ipynb', buildNotebook(payload));
+  zip.file('Modelfile', buildModelfile(payload));
+  zip.file('install.sh', buildInstallSh(), { unixPermissions: '755' });
+  zip.file('install.bat', buildInstallBat());
+  zip.file('README.md', buildPackReadme(payload));
+
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', platform: 'UNIX' });
+}
+
+export function packFilename(payload: PackPayload): string {
+  return `ForgeMyAI-${slugify(payload.persona.persona_name)}.zip`;
+}

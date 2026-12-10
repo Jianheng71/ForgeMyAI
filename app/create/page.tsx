@@ -1,0 +1,178 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { VStack } from '@astryxdesign/core/VStack';
+import { makePackId, savePack } from '@/lib/store';
+import { BaseModel, Language, Pack, Personality } from '@/lib/types';
+
+const BASE_MODEL_OPTIONS = [
+  { value: 'Qwen3-0.6B', label: 'Qwen3-0.6B (Fast Demo)' },
+  { value: 'Qwen3-1.7B', label: 'Qwen3-1.7B (Balanced)' },
+  { value: 'Qwen3-4B', label: 'Qwen3-4B (Best Quality)' },
+];
+
+const LANGUAGE_OPTIONS = [
+  { value: 'Cantonese + English', label: 'Cantonese + English' },
+  { value: 'English Only', label: 'English Only' },
+  { value: 'Chinese', label: 'Chinese' },
+];
+
+const PERSONALITY_OPTIONS = [
+  { value: 'Funny', label: 'Funny' },
+  { value: 'Strict', label: 'Strict' },
+  { value: 'Friendly', label: 'Friendly' },
+  { value: 'Professional', label: 'Professional' },
+];
+
+export default function CreatePage() {
+  const router = useRouter();
+  const [idea, setIdea] = useState('');
+  const [baseModel, setBaseModel] = useState<BaseModel>('Qwen3-1.7B');
+  const [language, setLanguage] = useState<Language>('Cantonese + English');
+  const [personality, setPersonality] = useState<Personality>('Funny');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prompt = new URLSearchParams(window.location.search).get('prompt');
+    if (prompt) setIdea(prompt);
+  }, []);
+
+  async function handleGenerate() {
+    if (!idea.trim() || isGenerating) return;
+    setIsGenerating(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idea, baseModel, language, personality }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'The Coach could not generate your pack.');
+
+      const pack: Pack = {
+        id: makePackId(),
+        createdAt: new Date().toISOString(),
+        input: { idea: idea.trim(), baseModel, language, personality },
+        persona: data.persona,
+        samples: Array.isArray(data.samples) ? data.samples.slice(0, 20) : data.persona.sample_qa,
+        extraPairs: [],
+        targetCount: 500,
+        demoMode: Boolean(data.demoMode),
+        notice: typeof data.notice === 'string' ? data.notice : undefined,
+      };
+      savePack(pack);
+      router.push(`/result/${pack.id}`);
+    } catch (caught) {
+      setError((caught as Error).message);
+      setIsGenerating(false);
+    }
+  }
+
+  return (
+    <VStack gap={6} paddingBlock={8} paddingInline={4} maxWidth={1120} width="100%" style={{ margin: '0 auto' }}>
+      <VStack gap={2} hAlign="center">
+        <Heading level={1} type="display-2" justify="center">
+          Create your AI
+        </Heading>
+        <Text color="secondary" justify="center">
+          One prompt, three choices. The Coach handles the rest.
+        </Text>
+      </VStack>
+
+      <div className="grid w-full gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+        <Card padding={6} elevation="low">
+          <VStack gap={5}>
+            <TextArea
+              label="Describe your AI"
+              placeholder="Make me a Hong Kong Cantonese tutor, funny, roasts me when I'm lazy"
+              value={idea}
+              onChange={(value) => setIdea(value)}
+              rows={5}
+              maxLength={500}
+              isRequired
+              description="Who is it, how does it talk, and what should it do? One or two sentences is plenty."
+            />
+
+            <Selector
+              label="Base Model"
+              options={BASE_MODEL_OPTIONS}
+              value={baseModel}
+              onChange={(value) => value && setBaseModel(value as BaseModel)}
+              isRequired
+            />
+
+            <HStack gap={4} wrap="wrap" width="100%">
+              <Selector
+                label="Language"
+                options={LANGUAGE_OPTIONS}
+                value={language}
+                onChange={(value) => value && setLanguage(value as Language)}
+                isRequired
+              />
+              <Selector
+                label="Personality"
+                options={PERSONALITY_OPTIONS}
+                value={personality}
+                onChange={(value) => value && setPersonality(value as Personality)}
+                isRequired
+              />
+            </HStack>
+
+            {error ? (
+              <Banner status="error" title="Generation failed" description={error} />
+            ) : null}
+
+            <Button
+              label="Generate My AI Pack"
+              variant="primary"
+              size="lg"
+              isLoading={isGenerating}
+              isDisabled={!idea.trim()}
+              onClick={handleGenerate}
+            />
+            <Text type="supporting" color="secondary">
+              No account needed. Your pack is saved in this browser.
+            </Text>
+          </VStack>
+        </Card>
+
+        <VStack gap={4}>
+          <Card padding={5} variant="muted">
+            <VStack gap={2}>
+              <Heading level={3}>Coach vs Trainee</Heading>
+              <Text>
+                <strong>Coach</strong> - the big cloud teacher (Gemini). It writes the persona and the
+                dataset. It never ships to you.
+              </Text>
+              <Text>
+                <strong>Trainee</strong> - the small Qwen model you train. It learns from the Coach and
+                is what you download.
+              </Text>
+            </VStack>
+          </Card>
+
+          <Card padding={5}>
+            <VStack gap={2}>
+              <Heading level={3}>What you get</Heading>
+              <Text>· 500 Q&amp;A training pairs (dataset.jsonl)</Text>
+              <Text>· Unsloth LoRA training script + config</Text>
+              <Text>· One-click Colab notebook</Text>
+              <Text>· Modelfile, installers and a beginner README</Text>
+            </VStack>
+          </Card>
+        </VStack>
+      </div>
+    </VStack>
+  );
+}

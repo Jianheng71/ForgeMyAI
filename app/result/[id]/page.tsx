@@ -1,0 +1,307 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useParams } from 'next/navigation';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
+import { ChatPreview } from '@/components/ChatPreview';
+import { SampleTable } from '@/components/SampleTable';
+import { loadPack, savePack } from '@/lib/store';
+import { Pack, QAPair } from '@/lib/types';
+
+function slugify(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'my-ai';
+}
+
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+export default function ResultPage() {
+  const params = useParams<{ id: string }>();
+  const packId = typeof params?.id === 'string' ? params.id : Array.isArray(params?.id) ? params.id[0] : '';
+
+  const [pack, setPack] = useState<Pack | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [isOpeningColab, setIsOpeningColab] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [colabNote, setColabNote] = useState<string | null>(null);
+  const [hasCopied, setHasCopied] = useState(false);
+  const batchesStarted = useRef(false);
+
+  useEffect(() => {
+    setPack(loadPack(packId));
+    setIsLoading(false);
+  }, [packId]);
+
+  // Fill the dataset to 500 in the background, 50 pairs at a time.
+  // Runs once per pack; the download route tops up anything still missing.
+  useEffect(() => {
+    if (!pack || batchesStarted.current) return;
+    if (pack.samples.length + pack.extraPairs.length >= pack.targetCount) return;
+    batchesStarted.current = true;
+
+    (async () => {
+      let current = pack;
+      while (current.samples.length + current.extraPairs.length < current.targetCount) {
+        try {
+          const response = await fetch('/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'batch',
+              persona: current.persona,
+              existingQuestions: [...current.samples, ...current.extraPairs].map((pair) => pair.question),
+              count: 50,
+            }),
+          });
+          if (!response.ok) break;
+          const data = await response.json();
+          const pairs: QAPair[] = Array.isArray(data.pairs) ? data.pairs : [];
+          if (pairs.length === 0) break;
+          const remainingCount = current.targetCount - (current.samples.length + current.extraPairs.length);
+          const pairsToAdd = pairs.slice(0, Math.max(0, remainingCount));
+          if (pairsToAdd.length === 0) break;
+          current = { ...current, extraPairs: [...current.extraPairs, ...pairsToAdd] };
+          setPack(current);
+          savePack(current);
+        } catch {
+          break;
+        }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pack?.id]);
+
+  function updatePack(next: Pack) {
+    setPack(next);
+    savePack(next);
+  }
+
+  function updateSamples(samples: QAPair[]) {
+    if (!pack) return;
+    updatePack({ ...pack, samples });
+  }
+
+  async function handleDownload() {
+    if (!pack || isDownloading) return;
+    setIsDownloading(true);
+    setActionError(null);
+    try {
+      const response = await fetch('/api/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: pack.input,
+          persona: pack.persona,
+          samples: pack.samples,
+          extraPairs: pack.extraPairs,
+        }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data?.error || 'Could not build the ZIP pack.');
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') ?? '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      triggerDownload(blob, match?.[1] ?? `ForgeMyAI-${slugify(pack.persona.persona_name)}.zip`);
+    } catch (caught) {
+      setActionError((caught as Error).message);
+    } finally {
+      setIsDownloading(false);
+    }
+  }
+
+  async function handleOpenColab() {
+    // Open Colab synchronously so the popup blocker stays happy.
+    window.open('https://colab.research.google.com/', '_blank', 'noopener,noreferrer');
+    if (!pack || isOpeningColab) return;
+    setIsOpeningColab(true);
+    setActionError(null);
+    setColabNote(null);
+    try {
+      const response = await fetch('/api/colab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: pack.input,
+          persona: pack.persona,
+          samples: pack.samples,
+          extraPairs: pack.extraPairs,
+        }),
+      });
+      if (!response.ok) throw new Error('Could not build the notebook.');
+      const blob = await response.blob();
+      triggerDownload(blob, `ForgeMyAI-${slugify(pack.persona.persona_name)}.ipynb`);
+      setColabNote(
+        'Notebook downloaded with your dataset already embedded. In Colab: File → Upload notebook, pick the file, then Runtime → Run all.',
+      );
+    } catch (caught) {
+      setActionError((caught as Error).message);
+    } finally {
+      setIsOpeningColab(false);
+    }
+  }
+
+  async function copySystemPrompt() {
+    if (!pack) return;
+    try {
+      await navigator.clipboard.writeText(pack.persona.system_prompt);
+      setHasCopied(true);
+      setTimeout(() => setHasCopied(false), 1500);
+    } catch {
+      setActionError('Clipboard is blocked in this browser.');
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <VStack gap={4} paddingBlock={10} paddingInline={4} hAlign="center">
+        <Text color="secondary">Loading your pack...</Text>
+      </VStack>
+    );
+  }
+
+  if (!pack) {
+    return (
+      <VStack gap={4} paddingBlock={10} paddingInline={4} maxWidth={640} width="100%" style={{ margin: '0 auto' }} hAlign="center">
+        <Heading level={1} type="display-2" justify="center">
+          Pack not found
+        </Heading>
+        <Text color="secondary" justify="center">
+          Packs live in this browser&apos;s localStorage. It may have been cleared, or this link came from another device.
+        </Text>
+        <Button label="Create a new AI" variant="primary" href="/create" />
+      </VStack>
+    );
+  }
+
+  const totalPairs = Math.min(pack.samples.length + pack.extraPairs.length, pack.targetCount);
+  const progress = Math.min(100, Math.round((totalPairs / pack.targetCount) * 100));
+
+  return (
+    <VStack gap={6} paddingBlock={8} paddingInline={4} maxWidth={1120} width="100%" style={{ margin: '0 auto' }}>
+      <HStack gap={3} wrap="wrap" hAlign="between" width="100%">
+        <VStack gap={1}>
+          <HStack gap={2} wrap="wrap">
+            <Heading level={1} type="display-2">
+              {pack.persona.persona_name}
+            </Heading>
+            <Badge variant="purple" label={pack.input.baseModel} />
+            {pack.demoMode ? <Badge variant="warning" label="Demo Mode" /> : <Badge variant="success" label="Coach generated" />}
+          </HStack>
+          <Text color="secondary">&ldquo;{pack.input.idea}&rdquo;</Text>
+        </VStack>
+        <HStack gap={2} wrap="wrap">
+          <Button label="Download ZIP Pack" variant="primary" isLoading={isDownloading} onClick={handleDownload} />
+          <Button label="Open in Colab" variant="secondary" isLoading={isOpeningColab} onClick={handleOpenColab} />
+        </HStack>
+      </HStack>
+
+      {pack.demoMode && pack.notice ? (
+        <Banner status="info" title="Demo Mode" description={pack.notice} />
+      ) : null}
+      {actionError ? <Banner status="error" title="Something went wrong" description={actionError} /> : null}
+      {colabNote ? <Banner status="success" title="Colab notebook ready" description={colabNote} /> : null}
+
+      <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card padding={4} variant="muted">
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">Dataset</Text>
+            <Heading level={3}>{totalPairs} Q&amp;As</Heading>
+            <Text type="supporting" color="secondary">{progress}% of {pack.targetCount} ready</Text>
+          </VStack>
+        </Card>
+        <Card padding={4} variant="muted">
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">Base model</Text>
+            <Heading level={3}>{pack.input.baseModel}</Heading>
+            <Text type="supporting" color="secondary">Trainee (Qwen3)</Text>
+          </VStack>
+        </Card>
+        <Card padding={4} variant="muted">
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">Estimated train time</Text>
+            <Heading level={3}>~30 mins</Heading>
+            <Text type="supporting" color="secondary">Colab Free T4</Text>
+          </VStack>
+        </Card>
+        <Card padding={4} variant="muted">
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">ZIP pack</Text>
+            <Heading level={3}>8 files</Heading>
+            <Text type="supporting" color="secondary">Dataset, script, notebook, installers</Text>
+          </VStack>
+        </Card>
+      </div>
+
+      {totalPairs < pack.targetCount ? (
+        <VStack gap={1} width="100%">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-200">
+            <div className="h-full rounded-full bg-neutral-900 transition-all" style={{ width: `${progress}%` }} />
+          </div>
+          <Text type="supporting" color="secondary">
+            Generating the remaining pairs in the background. You can download now - the pack is always filled to {pack.targetCount} rows.
+          </Text>
+        </VStack>
+      ) : null}
+
+      <Card padding={5}>
+        <VStack gap={3}>
+          <HStack gap={2} hAlign="between" width="100%" wrap="wrap">
+            <Heading level={2}>System prompt</Heading>
+            <Button label={hasCopied ? 'Copied' : 'Copy'} size="sm" variant="ghost" onClick={copySystemPrompt} />
+          </HStack>
+          <Text type="code" className="whitespace-pre-wrap">
+            {pack.persona.system_prompt}
+          </Text>
+          <Divider />
+          <HStack gap={2} wrap="wrap">
+            {pack.persona.personality_traits.map((trait) => (
+              <Badge key={trait} variant="neutral" label={trait} />
+            ))}
+            {pack.persona.topics.slice(0, 8).map((topic) => (
+              <Badge key={topic} variant="blue" label={topic} />
+            ))}
+          </HStack>
+          {pack.persona.rules.length > 0 ? (
+            <VStack gap={1}>
+              {pack.persona.rules.map((rule) => (
+                <Text key={rule} type="supporting" color="secondary">
+                  · {rule}
+                </Text>
+              ))}
+            </VStack>
+          ) : null}
+        </VStack>
+      </Card>
+
+      <SampleTable pairs={pack.samples} onChange={updateSamples} />
+
+      <ChatPreview persona={pack.persona} />
+
+      <Divider />
+
+      <HStack gap={3} wrap="wrap" hAlign="between" width="100%" paddingBlock={2}>
+        <Text color="secondary">Ready for another one?</Text>
+        <Button label="Create another AI" variant="secondary" href="/create" />
+      </HStack>
+    </VStack>
+  );
+}

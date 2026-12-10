@@ -1,0 +1,76 @@
+import {
+  BASE_MODELS,
+  BaseModel,
+  CreateInput,
+  LANGUAGES,
+  Language,
+  PERSONALITIES,
+  Personality,
+  Persona,
+  QAPair,
+} from './types';
+import type { PackPayload } from './packager';
+
+function asQaPairs(value: unknown): QAPair[] {
+  if (!Array.isArray(value)) return [];
+  const pairs: QAPair[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    if (typeof record.question === 'string' && typeof record.answer === 'string') {
+      const question = record.question.trim();
+      const answer = record.answer.trim();
+      if (question && answer) pairs.push({ question, answer });
+    }
+  }
+  return pairs;
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+export function asPersona(value: unknown): Persona | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.persona_name !== 'string' || typeof record.system_prompt !== 'string') return null;
+
+  return {
+    persona_name: record.persona_name.slice(0, 120),
+    system_prompt: record.system_prompt.slice(0, 8000),
+    personality_traits: asStringList(record.personality_traits),
+    rules: asStringList(record.rules),
+    topics: asStringList(record.topics),
+    sample_qa: asQaPairs(record.sample_qa).slice(0, 20),
+  };
+}
+
+/** Validates the JSON body shared by /api/download and /api/colab. */
+export function parsePackPayload(body: unknown): PackPayload {
+  if (!body || typeof body !== 'object') throw new Error('Invalid request body');
+  const record = body as Record<string, unknown>;
+
+  const inputRecord = (record.input ?? {}) as Record<string, unknown>;
+  const idea = typeof inputRecord.idea === 'string' ? inputRecord.idea.trim() : '';
+  if (!idea) throw new Error('Missing idea');
+
+  const baseModel = BASE_MODELS.includes(inputRecord.baseModel as BaseModel)
+    ? (inputRecord.baseModel as BaseModel)
+    : 'Qwen3-1.7B';
+  const language = LANGUAGES.includes(inputRecord.language as Language)
+    ? (inputRecord.language as Language)
+    : 'Cantonese + English';
+  const personality = PERSONALITIES.includes(inputRecord.personality as Personality)
+    ? (inputRecord.personality as Personality)
+    : 'Funny';
+
+  const input: CreateInput = { idea, baseModel, language, personality };
+  const persona = asPersona(record.persona);
+  if (!persona) throw new Error('Missing or invalid persona');
+
+  const samples = asQaPairs(record.samples).slice(0, 20);
+  const extraPairs = asQaPairs(record.extraPairs);
+
+  return { input, persona, samples, extraPairs };
+}

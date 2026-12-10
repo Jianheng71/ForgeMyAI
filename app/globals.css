@@ -1,0 +1,33 @@
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
+
+:root {
+  --forge-gradient: radial-gradient(1200px 600px at 50% -10%, rgba(120, 90, 255, 0.18), transparent 60%);
+}
+
+body {
+  background-image: var(--forge-gradient);
+  background-repeat: no-repeat;
+  min-height: 100dvh;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+.chat-bubble-user {
+  align-self: flex-end;
+  border-radius: 1rem 1rem 0.25rem 1rem;
+}
+
+.chat-bubble-ai {
+  align-self: flex-start;
+  border-radius: 1rem 1rem 1rem 0.25rem;
+}

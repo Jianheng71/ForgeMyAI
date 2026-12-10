@@ -1,0 +1,121 @@
+'use client';
+
+import { useState } from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/VStack';
+import { Persona } from '@/lib/types';
+
+const MAX_USER_MESSAGES = 5;
+
+interface Message {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export function ChatPreview({ persona }: { persona: Persona }) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastReplyWasDemo, setLastReplyWasDemo] = useState(false);
+
+  const userTurns = messages.filter((message) => message.role === 'user').length;
+  const remaining = MAX_USER_MESSAGES - userTurns;
+
+  async function send() {
+    const content = draft.trim();
+    if (!content || isSending || remaining <= 0) return;
+
+    const next: Message[] = [...messages, { role: 'user', content }];
+    setMessages(next);
+    setDraft('');
+    setIsSending(true);
+    setError(null);
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ persona, messages: next }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Chat failed');
+      setMessages([...next, { role: 'assistant', content: data.reply }]);
+      setLastReplyWasDemo(Boolean(data.demoMode));
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  return (
+    <VStack gap={3} width="100%">
+      <HStack gap={2} hAlign="between" width="100%">
+        <Heading level={2}>Chat preview</Heading>
+        <Badge variant={remaining > 0 ? 'info' : 'neutral'} label={`${remaining} of ${MAX_USER_MESSAGES} messages left`} />
+      </HStack>
+      <Text color="secondary" type="supporting">
+        The Coach is simulating how your Trainee will talk, using your system prompt. It is a preview, not the trained model.
+      </Text>
+
+      <Card padding={4} elevation="low">
+        <VStack gap={3} width="100%">
+          <div className="flex max-h-80 min-h-40 w-full flex-col gap-3 overflow-y-auto">
+            {messages.length === 0 ? (
+              <Text color="secondary" justify="center">
+                Say hi to {persona.persona_name}. Ask something your users would ask.
+              </Text>
+            ) : (
+              messages.map((message, index) => (
+                <div
+                  key={index}
+                  className={
+                    message.role === 'user'
+                      ? 'chat-bubble-user max-w-[85%] bg-neutral-900 px-4 py-2 text-white'
+                      : 'chat-bubble-ai max-w-[85%] bg-neutral-100 px-4 py-2 text-neutral-900'
+                  }
+                >
+                  <Text color="inherit">{message.content}</Text>
+                </div>
+              ))
+            )}
+          </div>
+
+          <HStack gap={2} width="100%" vAlign="end">
+            <TextInput
+              label="Message"
+              isLabelHidden
+              placeholder={remaining > 0 ? `Ask ${persona.persona_name} something...` : 'Preview limit reached'}
+              value={draft}
+              onChange={(value) => setDraft(value)}
+              onEnter={send}
+              isDisabled={remaining <= 0}
+              width="100%"
+            />
+            <Button
+              label="Send"
+              variant="primary"
+              isLoading={isSending}
+              isDisabled={!draft.trim() || remaining <= 0}
+              onClick={send}
+            />
+          </HStack>
+
+          {lastReplyWasDemo ? (
+            <Text type="supporting" color="secondary">
+              Demo reply: add GEMINI_API_KEY to .env for real in-character chat.
+            </Text>
+          ) : null}
+          {error ? <Text color="accent">{error}</Text> : null}
+        </VStack>
+      </Card>
+    </VStack>
+  );
+}

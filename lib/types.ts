@@ -1,0 +1,57 @@
+export const BASE_MODELS = ['Qwen3-0.6B', 'Qwen3-1.7B', 'Qwen3-4B'] as const;
+export type BaseModel = (typeof BASE_MODELS)[number];
+
+export const LANGUAGES = ['Cantonese + English', 'English Only', 'Chinese'] as const;
+export type Language = (typeof LANGUAGES)[number];
+
+export const PERSONALITIES = ['Funny', 'Strict', 'Friendly', 'Professional'] as const;
+export type Personality = (typeof PERSONALITIES)[number];
+
+export interface CreateInput {
+  idea: string;
+  baseModel: BaseModel;
+  language: Language;
+  personality: Personality;
+}
+
+export interface QAPair {
+  question: string;
+  answer: string;
+}
+
+export interface Persona {
+  persona_name: string;
+  system_prompt: string;
+  personality_traits: string[];
+  rules: string[];
+  topics: string[];
+  sample_qa: QAPair[];
+}
+
+export interface Pack {
+  id: string;
+  createdAt: string;
+  input: CreateInput;
+  persona: Persona;
+  /** The 20 editable showcase pairs. */
+  samples: QAPair[];
+  /** Extra pairs generated in the background. */
+  extraPairs: QAPair[];
+  targetCount: number;
+  demoMode: boolean;
+  notice?: string;
+}
+
+export const TARGET_DATASET_SIZE = 500;
+
+export function modelIdFor(baseModel: BaseModel): string {
+  switch (baseModel) {
+    case 'Qwen3-0.6B':
+      return 'Qwen/Qwen3-0.6B';
+    case 'Qwen3-4B':
+      return 'Qwen/Qwen3-4B';
+    case 'Qwen3-1.7B':
+    default:
+      return 'Qwen/Qwen3-1.7B';
+  }
+}

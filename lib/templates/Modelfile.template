@@ -1,0 +1,5 @@
+FROM ./model.gguf
+
+SYSTEM """{{SYSTEM_PROMPT}}"""
+
+PARAMETER temperature 0.7
