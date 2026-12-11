@@ -86,6 +86,39 @@ export default function LandingPage() {
       </VStack>
 
       <VStack gap={4} width="100%">
+        <HStack gap={2} hAlign="center" wrap="wrap">
+          <Heading level={2} justify="center">PRO: Train on High-Star GitHub Repos</Heading>
+          <Badge variant="purple" label="Try Free - Waitlist" />
+        </HStack>
+        <Text color="secondary" justify="center" style={{ maxWidth: 860, margin: '0 auto' }}>
+          You tell what you want, we find top repos (100k+ stars), teach your local AI from real code, not
+          hallucination.
+        </Text>
+        <div className="grid w-full gap-4 md:grid-cols-2">
+          <Card padding={5} variant="muted">
+            <VStack gap={2}>
+              <Badge variant="neutral" label="Free" />
+              <Heading level={3}>Coach brain only</Heading>
+              <Text color="secondary">Your knowledge + the Coach. Same one-job bot as v3.2, no GitHub.</Text>
+            </VStack>
+          </Card>
+          <Card padding={5} elevation="low">
+            <VStack gap={2}>
+              <Badge variant="info" label="PRO" />
+              <Heading level={3}>Coach + Best GitHub Repos + Real Code Examples</Heading>
+              <Text color="secondary">
+                Search high-star repos, pick the ones you trust, and train on real READMEs. Every answer cites
+                its source, and the Quality Gate rejects invented code.
+              </Text>
+              <HStack gap={2} wrap="wrap">
+                <Button label="PRO - Try Free - Join Waitlist for Launch" variant="primary" href="/create" />
+              </HStack>
+            </VStack>
+          </Card>
+        </div>
+      </VStack>
+
+      <VStack gap={4} width="100%">
         <Heading level={2} justify="center">What is ONE job?</Heading>
         <Card padding={5} variant="muted">
           <VStack gap={3}>

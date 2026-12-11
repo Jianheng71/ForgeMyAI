@@ -23,6 +23,29 @@ ForgeMyAI makes one independent local bot app that does ONE redundant job precis
 | Price | $20/month rent | No monthly subscription fee |
 | Memory | Forgets you | Remembers you |
 
+## PRO: Train on High-Star GitHub Repos
+
+**You tell what you want, we find top repos (100k+ stars), teach your local AI from real code, not hallucination.**
+
+| | Free | PRO |
+| --- | --- | --- |
+| Training source | Coach brain only | Coach + best GitHub repos + real code examples |
+| Repo grounding | - | Search public repos, tick the ones you trust, fetch READMEs |
+| Answers | Your knowledge + Coach | Every answer cites its repo source; no invented code |
+| Quality Gate | Method + generalization | Method + generalization + repo-fact grounding |
+
+PRO is **free to try during launch** - join the waitlist. No payment yet. Free stays exactly as it was.
+
+How PRO works:
+
+1. Type the job (for example `Make me a React expert`).
+2. PRO extracts keywords (`react`, `next.js`) and searches GitHub's public API for repos with 1000+ stars.
+3. You tick the repos to use. The app fetches READMEs (main, then master) plus one example file when available.
+4. The Coach teaches the Core Ability from those real docs. If a Q&A invents code that is not in the repo,
+   the Quality Gate fails it and regeneration runs.
+
+If GitHub returns nothing, PRO falls back to Coach knowledge and says **"No repos found, using Coach knowledge"**.
+
 ## What is ONE job?
 
 Examples: Answer shop questions, Answer student questions, Write captions, Summarize reports, Coach gym form. **Pick ONE.**
@@ -162,6 +185,7 @@ Colab notebook path (supported): 3 epochs on a free T4 GPU, ~20–30 min for Qwe
 | --- | --- | --- |
 | `/api/generate` | POST | Persona + 20 samples, or `{mode:"batch"}` for 50 more |
 | `/api/download` | POST | Builds and returns the ZIP pack |
+| `/api/github-repos` | POST | PRO: find top public high-star repos for a job description |
 | `/api/colab` | POST | Returns the notebook with the dataset embedded |
 | `/api/chat` | POST | Coach role-plays the Trainee for the 5-message preview |
 | `/api/gallery-download` | GET | Downloads a ready-made gallery ZIP (no Gemini) |

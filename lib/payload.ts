@@ -8,6 +8,7 @@ import {
   Personality,
   Persona,
   QAPair,
+  RepoKnowledge,
 } from './types';
 import type { PackPayload } from './packager';
 
@@ -23,7 +24,8 @@ function asQaPairs(value: unknown): QAPair[] {
       const coreAbility = typeof record.coreAbility === 'string' ? record.coreAbility.trim() : '';
       const method = typeof record.method === 'string' ? record.method.trim() : '';
       const reasoning = typeof record.reasoning === 'string' ? record.reasoning.trim() : '';
-      if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}) });
+      const source = typeof record.source === 'string' ? record.source.trim() : '';
+      if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}), ...(source ? { source } : {}) });
     }
   }
   return pairs;
@@ -34,10 +36,32 @@ function asStringList(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
+function asRepoKnowledge(value: unknown): RepoKnowledge | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.repos)) return undefined;
+  const repos = record.repos
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({
+      name: typeof item.name === 'string' ? item.name.slice(0, 120) : '',
+      stars: typeof item.stars === 'number' && Number.isFinite(item.stars) ? Math.max(0, item.stars) : 0,
+      description: typeof item.description === 'string' ? item.description.slice(0, 320) : '',
+      html_url: typeof item.html_url === 'string' ? item.html_url : '',
+      readme_url: typeof item.readme_url === 'string' ? item.readme_url : '',
+      license: typeof item.license === 'string' ? item.license.slice(0, 80) : 'No license',
+      defaultBranch: typeof item.defaultBranch === 'string' ? item.defaultBranch.slice(0, 80) : 'main',
+    }))
+    .filter((repo) => repo.name);
+  const repoText = typeof record.repoText === 'string' ? record.repoText.slice(0, 20000) : '';
+  if (repos.length === 0) return undefined;
+  return { repos, repoText };
+}
+
 export function asPersona(value: unknown): Persona | null {
   if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
   if (typeof record.persona_name !== 'string' || typeof record.system_prompt !== 'string') return null;
+  const repoKnowledge = asRepoKnowledge(record.repoKnowledge);
 
   return {
     persona_name: record.persona_name.slice(0, 120),
@@ -46,6 +70,7 @@ export function asPersona(value: unknown): Persona | null {
     rules: asStringList(record.rules),
     topics: asStringList(record.topics),
     sample_qa: asQaPairs(record.sample_qa).slice(0, 20),
+    ...(repoKnowledge ? { repoKnowledge } : {}),
   };
 }
 
@@ -71,7 +96,8 @@ export function parsePackPayload(body: unknown): PackPayload {
   const job = typeof inputRecord.job === 'string' ? inputRecord.job.trim().slice(0, 200) : undefined;
   const timesPerDay = typeof inputRecord.timesPerDay === 'number' && Number.isFinite(inputRecord.timesPerDay) ? Math.max(0, Math.min(999, inputRecord.timesPerDay)) : undefined;
   const minsPerTask = typeof inputRecord.minsPerTask === 'number' && Number.isFinite(inputRecord.minsPerTask) ? Math.max(0, Math.min(999, inputRecord.minsPerTask)) : undefined;
-  const input: CreateInput = { idea, baseModel, language, personality, job, timesPerDay, minsPerTask };
+  const pro = inputRecord.pro === true;
+  const input: CreateInput = { idea, baseModel, language, personality, job, pro, timesPerDay, minsPerTask };
   const persona = asPersona(record.persona);
   if (!persona) throw new Error('Missing or invalid persona');
 

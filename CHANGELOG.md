@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.0.0 - PRO: GitHub High-Star Repo Training (2026-12-11)
+
+- Add PRO mode on `/create`: Free stays Coach-knowledge only; PRO searches public GitHub repos with 1000+ stars, lets the user tick repos, and trains on real READMEs plus one example file per repo.
+- Add `lib/github-repos.ts` (`findTopRepos`, keyword extraction) and `POST /api/github-repos`.
+- Add `lib/github-fetch.ts`: README fetch from the default branch, then main, then master; 8000 chars per repo, 20000 total.
+- Persona now carries `repoKnowledge: { repos, repoText }`. `/result` shows "Trained on: N repos, X chars of real repo docs + your knowledge".
+- Coach prompt uses repo-only facts/code; every Q&A includes `source`. Quality Gate rejects answers that cite no selected repo or invent code tokens absent from the fetched repo text.
+- Generated Bot App shows "Answer from: [repo]" when a sample answer comes from repo knowledge.
+- Shop jobs honestly fall back: "No repos found, using Coach knowledge" (no crash, no fake repos).
+- PRO is free to try during launch (waitlist, no payment).
+
 ## v3.2.1 (2026-12-11)
 
 - Fix Demo Mode acceptance: each job now gets its own fishing method instead of one generic template.

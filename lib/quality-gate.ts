@@ -1,4 +1,4 @@
-import { QAPair } from './types';
+import { QAPair, RepoKnowledge } from './types';
 
 export interface GateResult {
   pass: boolean;
@@ -23,18 +23,70 @@ export function canGeneralize(pair: QAPair): boolean {
   return hasAction;
 }
 
-export function qualityGate(pair: QAPair): GateResult {
+function repoNameMatches(source: string, repoName: string): boolean {
+  const a = source.toLowerCase().trim();
+  const b = repoName.toLowerCase().trim();
+  return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+}
+
+function codeTokens(text: string): string[] {
+  const tokens = new Set<string>();
+  const backticks = text.match(/`([^`]{2,80})`/g) ?? [];
+  for (const block of backticks) {
+    for (const token of block.replace(/`/g, '').match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
+      if (token.length > 3) tokens.add(token);
+    }
+  }
+  for (const token of text.match(/\b(?:use[A-Z][A-Za-z0-9]*|[a-z]+[A-Z][A-Za-z0-9]*)\b/g) ?? []) {
+    tokens.add(token);
+  }
+  for (const token of text.match(/\b[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\b/gi) ?? []) {
+    tokens.add(token);
+  }
+  return [...tokens].filter((token) => !/^(From|README|GitHub|Step|Answer|Method|Reasoning)$/.test(token));
+}
+
+/**
+ * PRO grounding gate. When repo knowledge exists, every pair must:
+ * - cite a selected repo in `source`,
+ * - name that repo in `reasoning` ("From facebook/react README..."),
+ * - avoid invented code. If the answer shows code-like tokens, at least one
+ *   must appear in the fetched repo text.
+ */
+export function hasRepoGrounding(pair: QAPair, repoKnowledge?: RepoKnowledge): boolean {
+  if (!repoKnowledge || repoKnowledge.repos.length === 0) return true;
+  const source = (pair.source || '').trim();
+  if (!source) return false;
+  const repo = repoKnowledge.repos.find((candidate) => repoNameMatches(source, candidate.name));
+  if (!repo) return false;
+  const reasoning = (pair.reasoning || '').toLowerCase();
+  if (!reasoning.includes('/from') && !reasoning.includes('from ')) return false;
+  if (!reasoning.includes(repo.name.toLowerCase())) return false;
+
+  const tokens = codeTokens(`${pair.answer} ${pair.reasoning}`);
+  if (tokens.length === 0) return true;
+  const repoText = repoKnowledge.repoText.toLowerCase();
+  return tokens.some((token) => {
+    const lower = token.toLowerCase();
+    if (repoText.includes(lower)) return true;
+    const last = lower.split('.').pop() || lower;
+    return last.length > 2 && repoText.includes(last);
+  });
+}
+
+export function qualityGate(pair: QAPair, repoKnowledge?: RepoKnowledge): GateResult {
   const reasons: string[] = [];
   if (!hasMethod(pair)) reasons.push('missing method/steps');
   if (!canGeneralize(pair)) reasons.push('method not generalizable');
+  if (!hasRepoGrounding(pair, repoKnowledge)) reasons.push('answer not grounded in selected repo');
   return { pass: reasons.length === 0, reasons };
 }
 
-export function filterFishingPairs(pairs: QAPair[]): { kept: QAPair[]; dropped: number } {
+export function filterFishingPairs(pairs: QAPair[], repoKnowledge?: RepoKnowledge): { kept: QAPair[]; dropped: number } {
   const kept: QAPair[] = [];
   let dropped = 0;
   for (const p of pairs) {
-    const r = qualityGate(p);
+    const r = qualityGate(p, repoKnowledge);
     if (r.pass) kept.push(p);
     else dropped++;
   }

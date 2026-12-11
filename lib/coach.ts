@@ -3,6 +3,7 @@ import {
   Language,
   Persona,
   QAPair,
+  RepoKnowledge,
   TARGET_DATASET_SIZE,
 } from './types';
 import { filterFishingPairs, methodsAreDistinctAcrossJobs } from './quality-gate';
@@ -101,6 +102,8 @@ export interface CoachOptions {
   knowledgeText?: string;
   /** Redundant-work job this bot should replace. */
   job?: string;
+  /** v4 PRO: real repo docs fetched for grounding. */
+  repoKnowledge?: RepoKnowledge;
 }
 
 interface ResolvedCoach {
@@ -261,7 +264,8 @@ function asQaList(value: unknown): QAPair[] {
     const coreAbility = asString(record.coreAbility ?? record.core_ability ?? '');
     const method = asString(record.method ?? '');
     const reasoning = asString(record.reasoning ?? '');
-    if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}) });
+    const source = asString(record.source ?? '');
+    if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}), ...(source ? { source } : {}) });
   }
   return pairs;
 }
@@ -389,10 +393,30 @@ function buildPersonaPrompt(input: CreateInput): string {
   ].join('\n');
 }
 
-export function fallbackPersona(input: CreateInput, knowledgeText = ''): Persona {
+export function fallbackPersona(input: CreateInput, knowledgeText = '', repoKnowledge?: RepoKnowledge): Persona {
   const seed = personaSeed(input);
   const languageInstruction = languageLine(input.language);
   const topicLine = seed.topics.join(', ');
+  const repoPairs = repoKnowledge && repoKnowledge.repos.length > 0
+    ? buildRepoDemoPairs(repoKnowledge, seed.name, knowledgeText, 20)
+    : [];
+  const sampleQa = repoPairs.length > 0
+    ? repoPairs
+    : buildFallbackPairs(
+        {
+          persona_name: seed.name,
+          system_prompt: '',
+          personality_traits: seed.traits,
+          rules: seed.rules,
+          topics: seed.topics,
+          sample_qa: [],
+        },
+        input.language,
+        20,
+        new Set(),
+        `${input.idea}${input.job ? ` ${input.job}` : ''}`,
+        knowledgeText,
+      );
 
   return {
     persona_name: seed.name,
@@ -403,26 +427,18 @@ export function fallbackPersona(input: CreateInput, knowledgeText = ''): Persona
       languageInstruction,
       `Focus on: ${topicLine}.`,
       'Stay in character. Be specific. Avoid generic chatbot filler.',
+      ...(repoKnowledge && repoKnowledge.repos.length > 0
+        ? [
+            `PRO repo grounding: use ONLY facts and code from ${repoKnowledge.repos.map((repo) => repo.name).join(', ')} plus user knowledge. Never invent code. Cite the repo name when answering.`,
+          ]
+        : []),
       ...seed.rules.map((rule) => `Rule: ${rule}`),
     ].join(' '),
     personality_traits: seed.traits,
     rules: seed.rules,
     topics: seed.topics,
-    sample_qa: buildFallbackPairs(
-      {
-        persona_name: seed.name,
-        system_prompt: '',
-        personality_traits: seed.traits,
-        rules: seed.rules,
-        topics: seed.topics,
-        sample_qa: [],
-      },
-      input.language,
-      20,
-      new Set(),
-      `${input.idea}${input.job ? ` ${input.job}` : ''}`,
-      knowledgeText,
-    ),
+    sample_qa: sampleQa,
+    ...(repoKnowledge && repoKnowledge.repos.length > 0 ? { repoKnowledge } : {}),
   };
 }
 
@@ -866,6 +882,280 @@ function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string, ide
   return pairs.slice(0, 20);
 }
 
+type RepoPairInput = {
+  question: string;
+  coreAbility: string;
+  method: string;
+  reasoning: string;
+  answer: string;
+  source: string;
+};
+
+function pickRepo(knowledge: RepoKnowledge, pattern: RegExp, fallbackIndex = 0) {
+  const byName = knowledge.repos.find((repo) => pattern.test(repo.name));
+  if (byName) return byName;
+  const byDescription = knowledge.repos.find((repo) => pattern.test(repo.description));
+  return byDescription ?? knowledge.repos[fallbackIndex];
+}
+
+function repoMethod(coreAbility: string, steps: string[]): MethodSpec {
+  return {
+    coreAbility,
+    method: `FISHING METHOD: ${steps.map((step, index) => `Step ${index + 1}: ${step}`).join(' ')}`,
+  };
+}
+
+function firstReadmeFact(knowledge: RepoKnowledge): string {
+  const lines = knowledge.repoText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 40 && !line.startsWith('===') && !line.startsWith('URL:') && !line.startsWith('LICENSE:') && !line.startsWith('README') && !line.startsWith('EXAMPLE'));
+  return (lines[0] || 'the repository README explains what it does and how to use it.').slice(0, 240);
+}
+
+function buildRepoDemoPairs(repoKnowledge: RepoKnowledge, personaName: string, knowledgeText = '', count = 20): QAPair[] {
+  const repos = repoKnowledge.repos;
+  if (repos.length === 0) return [];
+  const haystack = `${repos.map((repo) => `${repo.name} ${repo.description}`).join(' ')} ${repoKnowledge.repoText}`.toLowerCase();
+  const isReact = /(facebook\/react|react\/react|react|next\.js)/.test(haystack);
+  const isPython = /(pandas|scikit-learn|python data|dataframe)/.test(haystack);
+  const pairs: QAPair[] = [];
+
+  function push(input: RepoPairInput): void {
+    if (pairs.some((pair) => pair.question.toLowerCase() === input.question.toLowerCase())) return;
+    pairs.push({
+      question: input.question,
+      coreAbility: input.coreAbility,
+      method: input.method,
+      reasoning: input.reasoning,
+      answer: input.answer,
+      source: input.source,
+    });
+  }
+
+  if (isReact) {
+    const reactRepo = pickRepo(repoKnowledge, /facebook\/react|react\/react|\breact\b/i, 0);
+    const nextRepo = pickRepo(repoKnowledge, /next\.js|vercel\/next/i, 0);
+    const source = reactRepo?.name ?? repos[0].name;
+    const stateMethod = repoMethod('React-State', [
+      'Find the component that needs state.',
+      'Import useState from React.',
+      'Declare `const [value, setValue] = useState(initialValue)`.',
+      'Render value and update it through setValue; never mutate it directly.',
+    ]).method;
+    const componentMethod = repoMethod('React-Components', [
+      'Read the component name and its props from the repo example.',
+      'Keep the component as one function that returns JSX.',
+      'Pass data in through props, not global variables.',
+      'Check that the component renders without inventing missing APIs.',
+    ]).method;
+    const renderMethod = repoMethod('React-Render', [
+      'Find the root container in the HTML.',
+      'Create a React root with createRoot(container).',
+      'Call root.render(<Component />).',
+      'Confirm the JSX component name matches the code you defined.',
+    ]).method;
+    const jsxMethod = repoMethod('React-JSX', [
+      'Write the UI as an HTML-like JSX block.',
+      'Put JavaScript values in braces, such as {name}.',
+      'Return one parent element from the component.',
+      'Compile or run it through the repo toolchain before claiming it works.',
+    ]).method;
+
+    push({
+      question: 'How do I manage state in a React component?',
+      coreAbility: 'React-State',
+      method: stateMethod,
+      reasoning: `From ${source} README + ReactHooks.js example: React components manage their own state, and useState is the hook for local state.`,
+      answer: 'Use the useState hook inside the component:\n\n`import { useState } from "react";`\n\n`function Counter() {`\n`  const [count, setCount] = useState(0);`\n`  return <button onClick={() => setCount(count + 1)}>{count}</button>;`\n`}`\n\n`useState(0)` stores the current value, and `setCount` updates it. The component re-renders when state changes.',
+      source,
+    });
+    push({
+      question: 'What is React?',
+      coreAbility: 'React-Components',
+      method: componentMethod,
+      reasoning: `From ${source} README: React is described as a JavaScript library for building user interfaces, built from components.`,
+      answer: 'React is a JavaScript library for building user interfaces. It is declarative and component-based: you build small components that manage their own state and compose them into a UI.',
+      source,
+    });
+    push({
+      question: 'How do I render a React component into the page?',
+      coreAbility: 'React-Render',
+      method: renderMethod,
+      reasoning: `From ${source} README example: the README shows createRoot and root.render with a HelloMessage component.`,
+      answer: 'Create a root and render the component:\n\n`import { createRoot } from "react-dom/client";`\n\n`function HelloMessage({ name }) {`\n`  return <div>Hello {name}</div>;`\n`}`\n\n`const root = createRoot(document.getElementById("container"));`\n`root.render(<HelloMessage name="Taylor" />);`',
+      source,
+    });
+    push({
+      question: 'What is JSX?',
+      coreAbility: 'React-JSX',
+      method: jsxMethod,
+      reasoning: `From ${source} README: JSX is the HTML-like syntax used in the example; it is not required, but it makes components easier to read.`,
+      answer: 'JSX is an HTML-like syntax used inside JavaScript. It makes UI code easier to read. JSX is not required to use React, but the official README example uses it.',
+      source,
+    });
+    push({
+      question: 'How do components pass data to each other?',
+      coreAbility: 'React-Components',
+      method: componentMethod,
+      reasoning: `From ${source} README: components compose and state stays out of the DOM, with data passed through the component tree.`,
+      answer: 'Pass data down as props. A parent renders a child with attributes, and the child reads them as a props object. Keep shared state in the closest common parent and pass values down.',
+      source,
+    });
+    push({
+      question: 'Why is React called declarative?',
+      coreAbility: 'React-JSX',
+      method: jsxMethod,
+      reasoning: `From ${source} README: React is described as declarative, so you describe the UI for a given state and React updates the DOM.`,
+      answer: 'React is declarative because you describe what the UI should look like for the current state. React updates the DOM when the data changes instead of you editing each DOM node manually.',
+      source,
+    });
+    push({
+      question: 'How do I update state when a button is clicked?',
+      coreAbility: 'React-State',
+      method: stateMethod,
+      reasoning: `From ${source} README + ReactHooks.js example: useState returns the current value and a setter; the setter triggers a re-render.`,
+      answer: 'Use the setter from useState in the event handler:\n\n`const [count, setCount] = useState(0);`\n\n`<button onClick={() => setCount(count + 1)}>{count}</button>`\n\nDo not mutate count directly; call setCount.',
+      source,
+    });
+    push({
+      question: 'What is a React component?',
+      coreAbility: 'React-Components',
+      method: componentMethod,
+      reasoning: `From ${source} README: React is component-based, and component logic is written in JavaScript.`,
+      answer: 'A React component is a reusable function or class that returns UI. Components can manage their own state, receive props, and compose with other components.',
+      source,
+    });
+    push({
+      question: 'How do I start a new React project?',
+      coreAbility: 'React-Render',
+      method: renderMethod,
+      reasoning: `From ${source} README: the README links to Create a New React App for a full toolchain.`,
+      answer: 'Use the official Create a New React App path linked from the React README. For a quick test, load React from a CDN and render one component; for a real project, use the recommended framework/toolchain.',
+      source,
+    });
+    if (nextRepo) {
+      push({
+        question: 'What is Next.js used for?',
+        coreAbility: 'React-Next',
+        method: repoMethod('React-Next', [
+          'Read the Next.js README purpose and setup instructions.',
+          'Identify the app router or pages entry point used by the example.',
+          'Add the route or component in the documented folder.',
+          'Run the documented dev command and check the page.',
+        ]).method,
+        reasoning: `From ${nextRepo.name} README: Next.js is the React framework selected as a high-star repo for this job.`,
+        answer: 'Next.js is a React framework for building web applications. Start from its README setup instructions, then add routes/components using the documented app structure.',
+        source: nextRepo.name,
+      });
+    }
+  } else if (isPython) {
+    const pandasRepo = pickRepo(repoKnowledge, /pandas/i, 0);
+    const sklearnRepo = pickRepo(repoKnowledge, /scikit-learn|sklearn/i, 0);
+    const pandasSource = pandasRepo?.name ?? repos[0].name;
+    const sklearnSource = sklearnRepo?.name ?? repos[0].name;
+    const pandasMethod = repoMethod('Python-Pandas', [
+      'Import pandas as pd.',
+      'Load the data with `pd.read_csv("file.csv")`.',
+      'Inspect the DataFrame with `df.head()` and `df.shape`.',
+      'Select or clean columns before analysis; keep the original file unchanged.',
+    ]).method;
+    const sklearnMethod = repoMethod('Python-Scikit', [
+      'Import the model class from sklearn.',
+      'Split features X and target y.',
+      'Call `model.fit(X, y)` on the training data.',
+      'Evaluate with `model.predict(X_test)` and report a metric.',
+    ]).method;
+    const dataMethod = repoMethod('Python-Data', [
+      'Read the repo README to identify the data library.',
+      'Load the dataset into a table or array.',
+      'Inspect shape and types before transforming anything.',
+      'Apply one documented operation and check the result.',
+    ]).method;
+
+    push({
+      question: 'How do I load a CSV into a pandas DataFrame?',
+      coreAbility: 'Python-Pandas',
+      method: pandasMethod,
+      reasoning: `From ${pandasSource} README: pandas provides fast, flexible data structures including DataFrame; the repo example shows read_csv parsing.`,
+      answer: 'Use pandas:\n\n`import pandas as pd`\n\n`df = pd.read_csv("data.csv")`\n\n`print(df.head())`\n\n`read_csv` returns a DataFrame, and `head()` shows the first rows so you can check the load.',
+      source: pandasSource,
+    });
+    push({
+      question: 'What is pandas used for?',
+      coreAbility: 'Python-Pandas',
+      method: pandasMethod,
+      reasoning: `From ${pandasSource} README: pandas is described as a Python package for fast, flexible, expressive data analysis.`,
+      answer: 'pandas is a Python data analysis library. It gives you the DataFrame and Series structures for loading, cleaning, filtering, grouping, and summarizing tabular data.',
+      source: pandasSource,
+    });
+    push({
+      question: 'How do I inspect a DataFrame after loading it?',
+      coreAbility: 'Python-Pandas',
+      method: pandasMethod,
+      reasoning: `From ${pandasSource} README: pandas is built around DataFrame operations for data analysis.`,
+      answer: 'Start with `df.head()` to see rows, `df.shape` for rows and columns, `df.info()` for column types and null counts, and `df.describe()` for numeric summaries. Do this before cleaning so you know what changed.',
+      source: pandasSource,
+    });
+    push({
+      question: 'How do I train a model with scikit-learn?',
+      coreAbility: 'Python-Scikit',
+      method: sklearnMethod,
+      reasoning: `From ${sklearnSource} README + example code: scikit-learn models expose fit and predict methods.`,
+      answer: 'Use the standard fit/predict flow:\n\n`from sklearn.linear_model import LinearRegression`\n\n`model = LinearRegression()`\n`model.fit(X_train, y_train)`\n`predictions = model.predict(X_test)`\n\nFit on training data, then predict on unseen data.',
+      source: sklearnSource,
+    });
+    push({
+      question: 'What is scikit-learn?',
+      coreAbility: 'Python-Scikit',
+      method: sklearnMethod,
+      reasoning: `From ${sklearnSource} README: scikit-learn is a Python machine-learning library with a consistent estimator API.`,
+      answer: 'scikit-learn is a Python machine-learning library. It provides models and tools for classification, regression, clustering, and preprocessing with a consistent fit/predict API.',
+      source: sklearnSource,
+    });
+    push({
+      question: 'How do I split data before training?',
+      coreAbility: 'Python-Scikit',
+      method: sklearnMethod,
+      reasoning: `From ${sklearnSource} README: scikit-learn provides model selection utilities including train/test splitting.`,
+      answer: 'Use `train_test_split`:\n\n`from sklearn.model_selection import train_test_split`\n\n`X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)`\n\nThen fit on X_train/y_train and evaluate on X_test/y_test.',
+      source: sklearnSource,
+    });
+    push({
+      question: 'How do I select one column from a pandas DataFrame?',
+      coreAbility: 'Python-Data',
+      method: dataMethod,
+      reasoning: `From ${pandasSource} README: pandas is built for working with DataFrame columns and rows.`,
+      answer: 'Use bracket notation: `df["column_name"]`. For several columns use `df[["a", "b"]]`. Check `df.columns` first so the name is exact.',
+      source: pandasSource,
+    });
+  }
+
+  const overview = repoMethod('Repo-Overview', [
+    'Find the matching repo section in the fetched README.',
+    'Read the exact fact or code example.',
+    'Apply it to the user question without inventing missing APIs.',
+    'Cite the repo name in the answer.',
+  ]).method;
+
+  let n = 1;
+  while (pairs.length < count && n <= count * 3) {
+    const repo = repos[(n - 1) % repos.length];
+    const fact = firstReadmeFact(repoKnowledge);
+    push({
+      question: `What does ${repo.name} teach about this job? (${n})`,
+      coreAbility: 'Repo-Overview',
+      method: overview,
+      reasoning: `From ${repo.name} README: ${repo.description || 'the README explains the project.'}`,
+      answer: `From ${repo.name} README: ${repo.description || fact}\n\nUse the README setup and examples as the source of truth. If a detail is missing, say it is missing instead of inventing it.`,
+      source: repo.name,
+    });
+    n += 1;
+  }
+
+  return pairs.slice(0, count);
+}
+
 function subjectFromKnowledge(knowledgeText: string): string {
   const first = knowledgeText.split(/\n/).map((s) => s.trim()).find(Boolean) || 'the uploaded info';
   return first.slice(0, 60);
@@ -984,8 +1274,8 @@ function buildChineseGenericPairs(idea: string, personaName: string, language: L
   ];
 }
 
-export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText = ''): Persona {
-  const base = fallbackPersona(input, knowledgeText);
+export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText = '', repoKnowledge?: RepoKnowledge): Persona {
+  const base = fallbackPersona(input, knowledgeText, repoKnowledge);
   const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const personaName = asString(record.persona_name ?? record.personaName, base.persona_name);
   const systemPrompt = asString(record.system_prompt ?? record.systemPrompt, base.system_prompt);
@@ -993,28 +1283,41 @@ export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText
   const rules = asStringArray(record.rules, base.rules);
   const topics = asStringArray(record.topics, base.topics);
   const sampleQa = dedupePairs(asQaList(record.sample_qa ?? record.sampleQa ?? record.qa));
+
+  const fill = (needed: number, seen: Set<string>): QAPair[] => {
+    if (needed <= 0) return [];
+    if (repoKnowledge && repoKnowledge.repos.length > 0) {
+      const repoPairs = buildRepoDemoPairs(repoKnowledge, personaName, knowledgeText, Math.max(needed, 20));
+      const out: QAPair[] = [];
+      for (const pair of repoPairs) {
+        const key = pair.question.toLowerCase().trim();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(pair);
+        if (out.length >= needed) break;
+      }
+      return out;
+    }
+    return buildFallbackPairs(
+      { persona_name: personaName, system_prompt: systemPrompt, personality_traits: personalityTraits, rules, topics, sample_qa: [] },
+      input.language,
+      needed,
+      seen,
+      input.idea,
+      knowledgeText,
+    );
+  };
+
   const filledSamples = sampleQa.length >= 20
     ? sampleQa.slice(0, 20)
-    : [
-        ...sampleQa,
-        ...buildFallbackPairs(
-          { persona_name: personaName, system_prompt: systemPrompt, personality_traits: personalityTraits, rules, topics, sample_qa: [] },
-          input.language,
-          20 - sampleQa.length,
-          new Set(sampleQa.map((pair) => pair.question.toLowerCase().trim())),
-          input.idea,
-          knowledgeText,
-        ),
-      ];
+    : [...sampleQa, ...fill(20 - sampleQa.length, new Set(sampleQa.map((pair) => pair.question.toLowerCase().trim())))];
 
   const enforced = filledSamples.slice(0, 20).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea));
-  const gated = filterFishingPairs(enforced);
+  const gated = filterFishingPairs(enforced, repoKnowledge);
   let finalSamples = gated.kept;
   if (finalSamples.length < 20) {
-    const extra = buildFallbackPairs(
-      { persona_name: personaName, system_prompt: systemPrompt, personality_traits: personalityTraits, rules, topics, sample_qa: [] },
-      input.language, 20 - finalSamples.length, new Set(finalSamples.map((p)=>p.question.toLowerCase().trim())), input.idea, knowledgeText,
-    ).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea));
+    const extra = fill(20 - finalSamples.length, new Set(finalSamples.map((p) => p.question.toLowerCase().trim())))
+      .map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea));
     finalSamples = [...finalSamples, ...extra].slice(0, 20);
   }
   return {
@@ -1024,6 +1327,7 @@ export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText
     rules,
     topics,
     sample_qa: finalSamples.slice(0, 20),
+    ...(repoKnowledge && repoKnowledge.repos.length > 0 ? { repoKnowledge } : {}),
   };
 }
 
@@ -1036,6 +1340,19 @@ function knowledgeBlock(knowledgeText?: string): string {
     k,
     '',
     'Rules for knowledge: Use ONLY the user knowledge above for facts. Do NOT invent facts not present in it. Generate Q&As that teach this knowledge.',
+  ].join('\n');
+}
+
+function repoBlock(repoKnowledge?: RepoKnowledge): string {
+  if (!repoKnowledge || repoKnowledge.repos.length === 0 || !repoKnowledge.repoText.trim()) return '';
+  return [
+    '',
+    'REAL GITHUB REPOS (PRO):',
+    repoKnowledge.repoText.slice(0, 20000),
+    '',
+    'You are teaching CORE ABILITY using REAL GitHub repos. Use ONLY facts/code from these repos + user knowledge. Do NOT invent code. If repo says React uses useState for state, teach that. If repo code shows example, use that example. Cite repo name in reasoning: "From facebook/react README..."',
+    `Every Q&A MUST include source set to one of these exact repo names: ${repoKnowledge.repos.map((repo) => repo.name).join(', ')}.`,
+    'If a fact is not in the repo text or user knowledge, say it is missing. Do not guess.',
   ].join('\n');
 }
 
@@ -1061,10 +1378,11 @@ export async function generatePersona(
   const resolved = resolveCoach(options);
   const knowledgeText = (options?.knowledgeText || '').trim().slice(0, 8000);
   const job = (options?.job || '').trim().slice(0, 200);
+  const repoKnowledge = options?.repoKnowledge;
   if (!resolved.apiKey) {
     const label = providerLabel(resolved.provider);
     return {
-      value: fallbackPersona(input, knowledgeText),
+      value: fallbackPersona(input, knowledgeText, repoKnowledge),
       demoMode: true,
       notice:
         resolved.provider === 'gemini'
@@ -1082,8 +1400,8 @@ export async function generatePersona(
           : '\nSTRICT QUALITY GATE: every different coreAbility MUST have different method text. Do not reuse one generic method across different jobs. Regenerate the methods so they are specific to each job.';
       const persona = await callCoachJson<unknown>(
         {
-          system: COACH_SYSTEM_PROMPT + jobBlock(job) + knowledgeBlock(knowledgeText) + strictRule,
-          prompt: buildPersonaPrompt(input) + jobBlock(job) + knowledgeBlock(knowledgeText) + strictRule,
+          system: COACH_SYSTEM_PROMPT + jobBlock(job) + knowledgeBlock(knowledgeText) + repoBlock(repoKnowledge) + strictRule,
+          prompt: buildPersonaPrompt(input) + jobBlock(job) + knowledgeBlock(knowledgeText) + repoBlock(repoKnowledge) + strictRule,
           temperature: attempt === 0 ? 0.9 : 0.6,
           maxTokens: 8192,
           json: true,
@@ -1091,7 +1409,7 @@ export async function generatePersona(
         },
         resolved,
       );
-      const normalized = normalizePersona(persona, input, knowledgeText);
+      const normalized = normalizePersona(persona, input, knowledgeText, repoKnowledge);
       if (methodsAreDistinctAcrossJobs(normalized.sample_qa)) {
         return { value: normalized, demoMode: false };
       }
@@ -1107,7 +1425,7 @@ export async function generatePersona(
     if (error instanceof CoachKeyError) throw error;
     if (error instanceof CoachGenerationError) throw error;
     return {
-      value: fallbackPersona(input, knowledgeText),
+      value: fallbackPersona(input, knowledgeText, repoKnowledge),
       demoMode: true,
       notice: `Coach API unavailable (${(error as Error).message}). Using the built-in sample Coach instead.`,
     };

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { CoachGenerationError, CoachKeyError, generateMorePairs, generatePersona } from '@/lib/coach';
 import { readCoachOptions, validateCustomBaseUrl } from '@/lib/providers';
 import { asPersona } from '@/lib/payload';
+import { asRepoInfoList, fetchRepoKnowledge } from '@/lib/github-fetch';
 import {
   BASE_MODELS,
   BaseModel,
@@ -92,14 +93,26 @@ export async function POST(request: Request) {
   const knowledgeText = typeof body.knowledgeText === 'string' ? body.knowledgeText.slice(0, 8000) : '';
   const job = typeof body.job === 'string' ? body.job.slice(0, 200) : '';
   if (job) input.job = job;
+  if (body.pro === true) input.pro = true;
+
+  const selectedRepos = body.pro === true ? asRepoInfoList(body.repos) : [];
+  let repoKnowledge;
+  if (selectedRepos.length > 0) {
+    try {
+      repoKnowledge = await fetchRepoKnowledge(selectedRepos);
+    } catch {
+      repoKnowledge = undefined;
+    }
+  }
 
   try {
-    const result = await generatePersona(input, { ...coachOpts, knowledgeText, job });
+    const result = await generatePersona(input, { ...coachOpts, knowledgeText, job, repoKnowledge });
     return NextResponse.json({
       persona: result.value,
       samples: result.value.sample_qa,
       demoMode: result.demoMode,
       notice: result.notice,
+      repoKnowledge: result.value.repoKnowledge,
     });
   } catch (caught) {
     return errorResponse(caught);

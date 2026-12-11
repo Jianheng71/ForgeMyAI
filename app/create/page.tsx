@@ -2,11 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
@@ -15,7 +18,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { KeyBanner } from '@/components/KeyBanner';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
 import { makePackId, savePack } from '@/lib/store';
-import { BaseModel, Language, Pack, Personality } from '@/lib/types';
+import { BaseModel, Language, Pack, Personality, RepoInfo } from '@/lib/types';
 
 const BASE_MODEL_OPTIONS = [
   { value: 'Qwen3-0.6B', label: 'Qwen3-0.6B (Fast Demo)' },
@@ -35,6 +38,11 @@ const PERSONALITY_OPTIONS = [
   { value: 'Friendly', label: 'Friendly' },
   { value: 'Professional', label: 'Professional' },
 ];
+
+function formatStars(stars: number): string {
+  if (stars >= 1000) return `${(stars / 1000).toFixed(stars >= 100000 ? 0 : 1)}k`;
+  return String(stars);
+}
 
 const JOB_TEMPLATES = [
   {
@@ -95,6 +103,13 @@ export default function CreatePage() {
   const [knowledgeText, setKnowledgeText] = useState('');
   const [knowledgeName, setKnowledgeName] = useState<string | null>(null);
   const [knowledgeHint, setKnowledgeHint] = useState('Paste the boring text you repeat: menu, FAQs, email template, notes.');
+  const [mode, setMode] = useState<'free' | 'pro'>('free');
+  const [repos, setRepos] = useState<RepoInfo[]>([]);
+  const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
+  const [repoKeywords, setRepoKeywords] = useState<string[]>([]);
+  const [repoMessage, setRepoMessage] = useState('');
+  const [repoFallback, setRepoFallback] = useState(false);
+  const [isSearchingRepos, setIsSearchingRepos] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -130,6 +145,49 @@ export default function CreatePage() {
     setKnowledgeHint(t.knowledgeHint);
   }
 
+  async function findRepos(nextMode: 'free' | 'pro' = mode) {
+    if (nextMode !== 'pro' || isSearchingRepos) return;
+    const jobText = `${idea} ${job}`.trim();
+    if (!jobText) {
+      setRepoMessage('Describe the job first, then find repos.');
+      return;
+    }
+    setIsSearchingRepos(true);
+    setRepoMessage('');
+    try {
+      const response = await fetch('/api/github-repos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobText }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Repo search failed');
+      const found: RepoInfo[] = Array.isArray(data.repos) ? data.repos : [];
+      setRepos(found);
+      setRepoKeywords(Array.isArray(data.keywords) ? data.keywords : []);
+      setRepoFallback(Boolean(data.fallback));
+      setRepoMessage(typeof data.message === 'string' ? data.message : '');
+      setSelectedRepos(found.map((repo) => repo.name));
+    } catch (caught) {
+      setRepos([]);
+      setSelectedRepos([]);
+      setRepoFallback(true);
+      setRepoMessage((caught as Error).message || 'No repos found, using Coach knowledge');
+    } finally {
+      setIsSearchingRepos(false);
+    }
+  }
+
+  function switchMode(value: string) {
+    const next = value === 'pro' ? 'pro' : 'free';
+    setMode(next);
+    if (next === 'pro' && repos.length === 0) void findRepos('pro');
+  }
+
+  function toggleRepo(name: string, checked: boolean) {
+    setSelectedRepos((previous) => (checked ? [...new Set([...previous, name])] : previous.filter((item) => item !== name)));
+  }
+
   const times = Math.max(0, Number(timesPerDay) || 0);
   const mins = Math.max(0, Number(minsPerTask) || 0);
   const hoursSavedPerWeek = ((times * mins * 7) / 60);
@@ -160,6 +218,8 @@ export default function CreatePage() {
           personality,
           knowledgeText: knowledgeText.trim().slice(0, 8000) || undefined,
           job: job.trim() || undefined,
+          pro: mode === 'pro' || undefined,
+          repos: mode === 'pro' ? repos.filter((repo) => selectedRepos.includes(repo.name)) : undefined,
           timesPerDay: times || undefined,
           minsPerTask: mins || undefined,
         }),
@@ -175,7 +235,7 @@ export default function CreatePage() {
         changelog: ['v1: initial generation'],
         history: [],
         knowledgeText: knowledgeText.trim().slice(0, 8000) || '',
-        input: { idea: idea.trim(), baseModel, language, personality, job: job.trim() || undefined, timesPerDay: times || undefined, minsPerTask: mins || undefined },
+        input: { idea: idea.trim(), baseModel, language, personality, job: job.trim() || undefined, pro: mode === 'pro' || undefined, timesPerDay: times || undefined, minsPerTask: mins || undefined },
         persona: data.persona,
         samples: Array.isArray(data.samples) ? data.samples.slice(0, 20) : data.persona.sample_qa,
         extraPairs: [],
@@ -206,6 +266,84 @@ export default function CreatePage() {
         <Card padding={6} elevation="low">
           <VStack gap={5}>
             <KeyBanner />
+
+            <VStack gap={2} width="100%">
+              <Text type="label">Training source</Text>
+              <SegmentedControl label="Training source" value={mode} onChange={switchMode}>
+                <SegmentedControlItem value="free" label="Free - Coach Knowledge Only" />
+                <SegmentedControlItem value="pro" label="PRO - Coach + High-Star GitHub Repos" />
+              </SegmentedControl>
+              <Text color="secondary" type="supporting">
+                Free: Coach brain only. PRO: Coach + best GitHub repos + real code examples.
+              </Text>
+            </VStack>
+
+            {mode === 'pro' ? (
+              <Card padding={4} variant="muted">
+                <VStack gap={3}>
+                  <HStack gap={2} wrap="wrap" vAlign="center">
+                    <Heading level={3}>PRO - High-Star GitHub Repos</Heading>
+                    <Badge variant="info" label="Try Free - Waitlist" />
+                  </HStack>
+                  <Text color="secondary" type="supporting">
+                    We search public GitHub repos with 1000+ stars, then train your local AI from real README
+                    code and facts - not hallucination. Tick the repos you want to use.
+                  </Text>
+                  <HStack gap={2} wrap="wrap">
+                    <Button
+                      label={isSearchingRepos ? 'Finding top repos...' : 'Find top GitHub repos'}
+                      variant="secondary"
+                      size="sm"
+                      isLoading={isSearchingRepos}
+                      onClick={() => findRepos('pro')}
+                    />
+                    {repoKeywords.length > 0 ? (
+                      <Text color="secondary" type="supporting">
+                        Keywords: {repoKeywords.join(', ')}
+                      </Text>
+                    ) : null}
+                  </HStack>
+                  {repoMessage ? (
+                    <Text color={repoFallback ? 'secondary' : 'primary'} type="supporting">
+                      {repoFallback ? 'No repos found, using Coach knowledge' : repoMessage}
+                    </Text>
+                  ) : null}
+                  {repos.length > 0 ? (
+                    <VStack gap={2} width="100%">
+                      {repos.map((repo) => (
+                        <Card key={repo.name} padding={3} variant="default">
+                          <HStack gap={3} vAlign="start" width="100%">
+                            <CheckboxInput
+                              label={`Use ${repo.name}`}
+                              isLabelHidden
+                              value={selectedRepos.includes(repo.name)}
+                              onChange={(checked) => toggleRepo(repo.name, checked)}
+                            />
+                            <VStack gap={1} width="100%">
+                              <HStack gap={2} wrap="wrap" vAlign="center">
+                                <Text weight="semibold">{repo.name}</Text>
+                                <Badge variant="neutral" label={`${formatStars(repo.stars)} stars`} />
+                                <Badge variant="neutral" label={repo.license} />
+                              </HStack>
+                              <Text color="secondary" type="supporting">
+                                {repo.description || 'No description'}
+                              </Text>
+                              <Text color="secondary" type="supporting">
+                                {repo.html_url}
+                              </Text>
+                            </VStack>
+                          </HStack>
+                        </Card>
+                      ))}
+                      <Text color="secondary" type="supporting">
+                        {selectedRepos.length} of {repos.length} repos selected. READMEs are capped at 8000 chars each,
+                        20000 chars total.
+                      </Text>
+                    </VStack>
+                  ) : null}
+                </VStack>
+              </Card>
+            ) : null}
 
             <VStack gap={2} width="100%">
               <Text type="label">Job templates (one click)</Text>
@@ -302,7 +440,7 @@ export default function CreatePage() {
             {error ? <Banner status="error" title="Generation failed" description={error} /> : null}
 
             <Button
-              label="Generate My Bot App"
+              label={mode === 'pro' ? 'PRO - Try Free - Join Waitlist for Launch' : 'Generate My Bot App'}
               variant="primary"
               size="lg"
               isLoading={isGenerating}
@@ -310,7 +448,9 @@ export default function CreatePage() {
               onClick={handleGenerate}
             />
             <Text type="supporting" color="secondary">
-              No account needed. Your bot is saved in this browser.
+              {mode === 'pro'
+                ? 'PRO is free to try during launch. Waitlist only - no payment yet. Free stays exactly as it is.'
+                : 'No account needed. Your bot is saved in this browser.'}
             </Text>
           </VStack>
         </Card>

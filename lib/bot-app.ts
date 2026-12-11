@@ -28,6 +28,8 @@ export interface DemoAnswer {
   coreAbility: string;
   kind: DemoAnswerKind;
   mathAnswer?: string;
+  /** Repo the matched sample came from, shown as "Answer from: ...". */
+  source?: string;
 }
 
 function normalise(value: string): string {
@@ -173,6 +175,7 @@ export function demoAnswer(
       reasoning:
         'This question is outside the demo calculator, so the bot returned the closest sample answer instead of pretending to calculate.',
       kind: 'sample',
+      ...(best.pair.source ? { source: best.pair.source } : {}),
     };
   }
 
@@ -358,9 +361,17 @@ function showMode(mode){
   document.getElementById('tabMethod').className = mode === 'method' ? 'primary' : '';
 }
 
-function addMsg(text, who, method){
+function addMsg(text, who, method, source){
   const wrap = document.createElement('div');
   wrap.className = 'msg ' + who;
+  if (who === 'bot' && source) {
+    const src = document.createElement('div');
+    src.style.fontSize = '12px';
+    src.style.marginBottom = '6px';
+    src.style.fontWeight = '600';
+    src.textContent = 'Answer from: ' + source;
+    wrap.appendChild(src);
+  }
   if (who === 'bot' && showMethod && method) {
     const m = document.createElement('div');
     m.style.fontSize = '12px';
@@ -520,7 +531,7 @@ function findAnswer(text){
     if (score > bestScore) { bestScore = score; best = pair; }
   }
   if (best && bestScore > 0) {
-    return { answer: DATA.demoFallbackLabel + '\n\n' + best.answer, method:best.method || '', coreAbility:best.coreAbility || 'Sample answer' };
+    return { answer: DATA.demoFallbackLabel + '\n\n' + best.answer, method:best.method || '', coreAbility:best.coreAbility || 'Sample answer', source:best.source || '' };
   }
   return { answer: DATA.demoFallbackLabel + '\n\nThe demo calculator only handles order totals and fraction addition. Add knowledge or use a real trained model for everything else.', method:'', coreAbility:'Demo fallback' };
 }
@@ -531,7 +542,7 @@ function send(){
   if (!text) return;
   inp.value = '';
   addMsg(text, 'me');
-  setTimeout(function(){ const result = findAnswer(text); addMsg(result.answer, 'bot', result.method); }, 150);
+  setTimeout(function(){ const result = findAnswer(text); addMsg(result.answer, 'bot', result.method, result.source); }, 150);
 }
 
 function renderTasks(){
@@ -545,7 +556,7 @@ function renderTasks(){
       const result = findAnswer(task.q);
       const answer = document.getElementById('jobAnswer');
       answer.classList.remove('hidden');
-      answer.textContent = result.answer;
+      answer.textContent = result.answer + (result.source ? '\n\nAnswer from: ' + result.source : '');
       const method = document.getElementById('jobMethod');
       if (showMethod && result.method) {
         method.classList.remove('hidden');
@@ -555,7 +566,7 @@ function renderTasks(){
         method.textContent = '';
       }
       document.getElementById('copyBtn').classList.remove('hidden');
-      window._lastAnswer = result.answer;
+      window._lastAnswer = result.answer + (result.source ? '\n\nAnswer from: ' + result.source : '');
     };
     wrap.appendChild(button);
   });

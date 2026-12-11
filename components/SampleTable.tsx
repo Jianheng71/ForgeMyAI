@@ -19,8 +19,11 @@ interface SampleTableProps {
 
 type Row = { id: string; question: string; answer: string; [key: string]: unknown };
 
+type EditingSample = { index: number; question: string; answer: string; method: string; reasoning: string; source: string };
+
 export function SampleTable({ pairs, onChange }: SampleTableProps) {
-  const [editing, setEditing] = useState<{ index: number; question: string; answer: string } | null>(null);
+  const [editing, setEditing] = useState<EditingSample | null>(null);
+  const hasSource = pairs.some((pair) => Boolean(pair.source));
 
   const rows: Row[] = pairs.map((pair, index) => ({ ...pair, id: String(index) }));
 
@@ -30,6 +33,19 @@ export function SampleTable({ pairs, onChange }: SampleTableProps) {
       header: 'Question',
       renderCell: (row: Row) => <Text weight="medium">{row.question}</Text>,
     },
+    ...(hasSource
+      ? [
+          {
+            key: 'source',
+            header: 'Source',
+            renderCell: (row: Row) => (
+              <Text color="secondary" type="supporting">
+                {(row.source as string) || 'Coach knowledge'}
+              </Text>
+            ),
+          } as TableColumn<Row>,
+        ]
+      : []),
     {
       key: 'answer',
       header: 'Answer',
@@ -48,7 +64,16 @@ export function SampleTable({ pairs, onChange }: SampleTableProps) {
             label="Edit"
             size="sm"
             variant="ghost"
-            onClick={() => setEditing({ index: Number(row.id), question: row.question, answer: row.answer })}
+            onClick={() =>
+              setEditing({
+                index: Number(row.id),
+                question: row.question,
+                answer: row.answer,
+                method: (row.method as string) || '',
+                reasoning: (row.reasoning as string) || '',
+                source: (row.source as string) || '',
+              })
+            }
           />
           <Button
             label="Delete"
@@ -63,7 +88,20 @@ export function SampleTable({ pairs, onChange }: SampleTableProps) {
 
   function saveEdit() {
     if (!editing) return;
-    onChange(pairs.map((pair, index) => (index === editing.index ? { question: editing.question, answer: editing.answer } : pair)));
+    onChange(
+      pairs.map((pair, index) =>
+        index === editing.index
+          ? {
+              ...pair,
+              question: editing.question,
+              answer: editing.answer,
+              ...(editing.method ? { method: editing.method } : {}),
+              ...(editing.reasoning ? { reasoning: editing.reasoning } : {}),
+              ...(editing.source ? { source: editing.source } : {}),
+            }
+          : pair,
+      ),
+    );
     setEditing(null);
   }
 

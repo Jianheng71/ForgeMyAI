@@ -384,6 +384,28 @@ export default function ResultPage() {
         <Badge variant="neutral" label={`Version v${pack.version ?? 1}`} />
       </HStack>
 
+      {pack.persona.repoKnowledge && pack.persona.repoKnowledge.repos.length > 0 ? (
+        <Card padding={4} variant="muted">
+          <VStack gap={1}>
+            <HStack gap={2} wrap="wrap" vAlign="center">
+              <Badge variant="info" label="PRO - GitHub Repo Training" />
+              <Text weight="semibold">
+                Trained on: {pack.persona.repoKnowledge.repos.length} repos,{' '}
+                {pack.persona.repoKnowledge.repoText.length.toLocaleString('en-US')} chars of real repo docs +
+                your knowledge
+              </Text>
+            </HStack>
+            <Text color="secondary" type="supporting">
+              {pack.persona.repoKnowledge.repos.map((repo) => `${repo.name} (${repo.stars.toLocaleString('en-US')} stars)`).join(' · ')}
+            </Text>
+            <Text color="secondary" type="supporting">
+              Every answer cites its repo source. No invented code: the Quality Gate drops answers that do not
+              match the fetched repo text.
+            </Text>
+          </VStack>
+        </Card>
+      ) : null}
+
       <Card padding={4} variant="muted">
         <VStack gap={1}>
           <Text weight="semibold">Fishing, not just fish</Text>

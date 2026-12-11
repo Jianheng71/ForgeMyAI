@@ -18,6 +18,26 @@ export interface CreateInput {
   timesPerDay?: number;
   /** Minutes per task. */
   minsPerTask?: number;
+  /** v4 PRO: train on selected high-star GitHub repos. */
+  pro?: boolean;
+}
+
+/** A public GitHub repo selected for PRO training. */
+export interface RepoInfo {
+  name: string;
+  stars: number;
+  description: string;
+  html_url: string;
+  readme_url: string;
+  license: string;
+  /** Default branch from GitHub search (used to fetch README). */
+  defaultBranch?: string;
+}
+
+/** Repo docs actually pulled for this pack. */
+export interface RepoKnowledge {
+  repos: RepoInfo[];
+  repoText: string;
 }
 
 export interface QAPair {
@@ -29,6 +49,8 @@ export interface QAPair {
   method?: string;
   /** Apply the method to this specific question. */
   reasoning?: string;
+  /** Repo this answer is grounded in, e.g. "facebook/react". */
+  source?: string;
 }
 
 export interface MethodCard {
@@ -43,6 +65,8 @@ export interface Persona {
   rules: string[];
   topics: string[];
   sample_qa: QAPair[];
+  /** v4 PRO repo knowledge used to ground this persona. */
+  repoKnowledge?: RepoKnowledge;
 }
 
 export interface PackVersionSnapshot {
