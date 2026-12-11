@@ -1,15 +1,24 @@
 # ForgeMyAI
 
-**Build your own AI in 30 minutes. No code. Own it forever.**
+**Replace Your Redundant Work With Your Own Local Bot App.** Every bot does ONE boring job for you. On your computer. Offline. Yours forever.
+
+> Grok replaces redundant work on their cloud. ForgeMyAI replaces redundant work on your computer, with a bot app you own.
 
 > **Honest note:** 1-epoch proof on M4: style shifts, Cantonese still imperfect. Full 3-epoch Colab run = better quality. See [TRAINING-TEST.md](./TRAINING-TEST.md) for BEFORE/AFTER.
 
-Describe ANY AI you want - e.g. Cantonese tutor, Gym Coach, Italian Chef, Coding Coach, math tutor for kids. (Cantonese tutor is just one example.)
-The **Coach** (a big cloud model) designs the persona, writes the system prompt and generates a
-500-pair training dataset. The **Trainee** (a small open-source Qwen3 model) learns from that data
-with LoRA fine-tuning in Colab. You download a ZIP with everything and run your own model offline.
+Describe the redundant work you want to replace - e.g. answering bubble tea shop questions, writing cafe IG captions, summarizing meeting notes, coaching gym form. (Cantonese tutor is just one example.)
+The **Coach** (a big cloud model) designs the worker persona, writes the system prompt and generates a 500-pair task dataset. The **Trainee** (a small open-source Qwen3 model) learns from that data with LoRA fine-tuning in Colab. You download a Bot App ZIP and run it offline.
 
-This is **knowledge distillation**: the Teacher generates synthetic data, the Student is fine-tuned on it.
+This is **knowledge distillation**: the Teacher generates synthetic task data, the Student is fine-tuned on it.
+
+## What redundant work can it replace?
+
+- **Customer questions** (Shop Bot) — same price/menu/delivery questions, 24/7
+- **Student questions** (Tutor Bot) — same explanations and practice feedback
+- **Captions / emails** (Creator Bot) — same writing tasks in your style
+- **Reports / notes** (Office Bot) — same summaries and weekly reports
+- **Coaching** (Gym / Skill Bot) — same corrections and routines
+- **Onboarding / FAQs** — same internal answers for new staff or users
 
 ## Live demo
 

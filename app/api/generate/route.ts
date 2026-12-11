@@ -90,9 +90,10 @@ export async function POST(request: Request) {
       : 'Funny',
   };
   const knowledgeText = typeof body.knowledgeText === 'string' ? body.knowledgeText.slice(0, 8000) : '';
+  const job = typeof body.job === 'string' ? body.job.slice(0, 200) : '';
 
   try {
-    const result = await generatePersona(input, { ...coachOpts, knowledgeText });
+    const result = await generatePersona(input, { ...coachOpts, knowledgeText, job });
     return NextResponse.json({
       persona: result.value,
       samples: result.value.sample_qa,

@@ -10,6 +10,7 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import { KeyBanner } from '@/components/KeyBanner';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
@@ -35,24 +36,70 @@ const PERSONALITY_OPTIONS = [
   { value: 'Professional', label: 'Professional' },
 ];
 
+const JOB_TEMPLATES = [
+  {
+    id: 'shop',
+    label: 'Answer Same Customer Questions (Shop Bot)',
+    job: 'Answering customer questions',
+    prompt: 'Answer my bubble tea shop questions: price, menu, delivery, opening hours, and ingredients.',
+    knowledgeHint: 'Paste the boring text you repeat: menu, FAQs, prices, delivery rules, opening hours.',
+  },
+  {
+    id: 'tutor',
+    label: 'Answer Same Student Questions (Tutor Bot)',
+    job: 'Answering student questions',
+    prompt: "Answer my students' DSE math questions with clear step-by-step explanations.",
+    knowledgeHint: 'Paste the boring text you repeat: syllabus notes, common questions, marking rules, formulas.',
+  },
+  {
+    id: 'creator',
+    label: 'Write Same Captions / Emails (Creator Bot)',
+    job: 'Writing captions and emails',
+    prompt: 'Write IG captions for my cafe in my style. Keep them short, warm, and on-brand.',
+    knowledgeHint: 'Paste the boring text you repeat: brand voice notes, past captions, email templates, product names.',
+  },
+  {
+    id: 'office',
+    label: 'Summarize Same Reports / Notes (Office Bot)',
+    job: 'Summarizing reports and notes',
+    prompt: 'Summarize my meeting notes into a clear weekly report with action items.',
+    knowledgeHint: 'Paste the boring text you repeat: meeting notes, report template, team names, recurring metrics.',
+  },
+  {
+    id: 'coach',
+    label: 'Coach Same Training (Gym / Skill Bot)',
+    job: 'Coaching repeated training',
+    prompt: 'Coach my gym form and give the same corrections every time for squats, bench, and deadlift.',
+    knowledgeHint: 'Paste the boring text you repeat: workout plan, form cues, common mistakes, rules.',
+  },
+  {
+    id: 'custom',
+    label: 'Custom Redundant Job',
+    job: 'Replacing a redundant job',
+    prompt: '',
+    knowledgeHint: 'Paste the boring text you repeat: FAQs, templates, notes, rules, menu, scripts.',
+  },
+] as const;
+
 export default function CreatePage() {
   const router = useRouter();
   const [idea, setIdea] = useState('');
+  const [job, setJob] = useState('');
   const [baseModel, setBaseModel] = useState<BaseModel>('Qwen3-1.7B');
   const [language, setLanguage] = useState<Language>('English Only');
-  const [personality, setPersonality] = useState<Personality>('Funny');
+  const [personality, setPersonality] = useState<Personality>('Friendly');
+  const [timesPerDay, setTimesPerDay] = useState('20');
+  const [minsPerTask, setMinsPerTask] = useState('3');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [knowledgeText, setKnowledgeText] = useState('');
   const [knowledgeName, setKnowledgeName] = useState<string | null>(null);
+  const [knowledgeHint, setKnowledgeHint] = useState('Paste the boring text you repeat: menu, FAQs, email template, notes.');
 
   useEffect(() => {
-    // Shared links carry prompt + model + personality so opening one restores
-    // all three exactly as the sender had them.
     const params = new URLSearchParams(window.location.search);
     const prompt = params.get('prompt');
     if (prompt) setIdea(prompt);
-
     const model = (params.get('model') ?? params.get('baseModel') ?? '').trim().toLowerCase();
     if (model) {
       const match = BASE_MODEL_OPTIONS.find(
@@ -63,19 +110,29 @@ export default function CreatePage() {
       );
       if (match) setBaseModel(match.value as BaseModel);
     }
-
     const personalityParam = (params.get('personality') ?? '').trim().toLowerCase();
     if (personalityParam) {
       const match = PERSONALITY_OPTIONS.find((option) => option.value.toLowerCase() === personalityParam);
       if (match) setPersonality(match.value as Personality);
     }
-
     const languageParam = (params.get('language') ?? '').trim().toLowerCase();
     if (languageParam) {
       const match = LANGUAGE_OPTIONS.find((option) => option.value.toLowerCase() === languageParam);
       if (match) setLanguage(match.value as Language);
     }
+    const jobParam = params.get('job');
+    if (jobParam) setJob(jobParam);
   }, []);
+
+  function applyTemplate(t: (typeof JOB_TEMPLATES)[number]) {
+    setJob(t.job);
+    if (t.prompt) setIdea(t.prompt);
+    setKnowledgeHint(t.knowledgeHint);
+  }
+
+  const times = Math.max(0, Number(timesPerDay) || 0);
+  const mins = Math.max(0, Number(minsPerTask) || 0);
+  const hoursSavedPerWeek = ((times * mins * 7) / 60);
 
   async function handleGenerate() {
     if (!idea.trim() || isGenerating) return;
@@ -94,10 +151,18 @@ export default function CreatePage() {
           ...(model ? { 'x-coach-model': model } : {}),
           ...(baseUrl ? { 'x-coach-base-url': baseUrl } : {}),
           ...(userKey ? { 'x-coach-key': userKey } : {}),
-          // backward compat for Gemini
           ...(provider === 'gemini' && userKey ? { 'x-gemini-key': userKey } : {}),
         },
-        body: JSON.stringify({ idea, baseModel, language, personality }),
+        body: JSON.stringify({
+          idea,
+          baseModel,
+          language,
+          personality,
+          knowledgeText: knowledgeText.trim().slice(0, 8000) || undefined,
+          job: job.trim() || undefined,
+          timesPerDay: times || undefined,
+          minsPerTask: mins || undefined,
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || 'The Coach could not generate your pack.');
@@ -110,7 +175,7 @@ export default function CreatePage() {
         changelog: ['v1: initial generation'],
         history: [],
         knowledgeText: knowledgeText.trim().slice(0, 8000) || '',
-        input: { idea: idea.trim(), baseModel, language, personality },
+        input: { idea: idea.trim(), baseModel, language, personality, job: job.trim() || undefined, timesPerDay: times || undefined, minsPerTask: mins || undefined },
         persona: data.persona,
         samples: Array.isArray(data.samples) ? data.samples.slice(0, 20) : data.persona.sample_qa,
         extraPairs: [],
@@ -130,10 +195,10 @@ export default function CreatePage() {
     <VStack gap={6} paddingBlock={8} paddingInline={4} maxWidth={1120} width="100%" style={{ margin: '0 auto' }}>
       <VStack gap={2} hAlign="center">
         <Heading level={1} type="display-2" justify="center">
-          Create your AI
+          Replace your redundant work
         </Heading>
         <Text color="secondary" justify="center">
-          One prompt, three choices. The Coach handles the rest.
+          Pick a job template, paste the boring text you repeat, and get a bot app that does it for you.
         </Text>
       </VStack>
 
@@ -141,21 +206,31 @@ export default function CreatePage() {
         <Card padding={6} elevation="low">
           <VStack gap={5}>
             <KeyBanner />
+
+            <VStack gap={2} width="100%">
+              <Text type="label">Job templates (one click)</Text>
+              <div className="grid w-full gap-2 md:grid-cols-2">
+                {JOB_TEMPLATES.map((t) => (
+                  <Button key={t.id} label={t.label} variant="secondary" size="sm" onClick={() => applyTemplate(t)} />
+                ))}
+              </div>
+            </VStack>
+
             <TextArea
-              label="Describe your AI"
-              placeholder="Describe any AI you want... e.g. a gym coach, an Italian chef, a math tutor for kids"
+              label="What redundant work do you want to replace?"
+              placeholder="Example: Answer my bubble tea shop questions: price, menu, delivery. Same questions every day."
               value={idea}
               onChange={(value) => setIdea(value)}
               rows={5}
-              maxLength={500}
+              maxLength={600}
               isRequired
-              description="Who is it, how does it talk, and what should it do? One or two sentences is plenty."
+              description="Describe the repeatable job. The bot will be built to do this exact work, not general chat."
             />
 
             <VStack gap={2} width="100%">
-              <Text type="label">Upload your knowledge (optional)</Text>
+              <Text type="label">Paste the boring text you repeat (knowledge)</Text>
               <Text color="secondary" type="supporting">
-                Add .txt/.md or paste text (menu, notes, rules). The Coach will use it for facts.
+                {knowledgeHint}
               </Text>
               <input
                 type="file"
@@ -170,7 +245,7 @@ export default function CreatePage() {
               />
               <TextArea
                 label="Or paste knowledge text"
-                placeholder="Paste notes, menu, company rules, FAQ..."
+                placeholder="Paste menu, FAQs, email templates, notes, rules..."
                 value={knowledgeText}
                 onChange={(value) => setKnowledgeText(value.slice(0, 8000))}
                 rows={4}
@@ -178,6 +253,26 @@ export default function CreatePage() {
                 description={knowledgeText ? `Used ${knowledgeText.length} chars${knowledgeName ? ` (loaded ${knowledgeName})` : ''}` : 'Optional. Up to 8000 chars.'}
               />
             </VStack>
+
+            <HStack gap={4} wrap="wrap" width="100%">
+              <TextInput
+                label="How many times per day?"
+                placeholder="20"
+                value={timesPerDay}
+                onChange={setTimesPerDay}
+                width={220}
+              />
+              <TextInput
+                label="How many mins each?"
+                placeholder="3"
+                value={minsPerTask}
+                onChange={setMinsPerTask}
+                width={220}
+              />
+            </HStack>
+            <Text color="secondary" type="supporting">
+              Time saved: ~{hoursSavedPerWeek.toFixed(1)} hrs / week ({times} times/day × {mins} mins × 7 days).
+            </Text>
 
             <Selector
               label="Base Model"
@@ -204,12 +299,10 @@ export default function CreatePage() {
               />
             </HStack>
 
-            {error ? (
-              <Banner status="error" title="Generation failed" description={error} />
-            ) : null}
+            {error ? <Banner status="error" title="Generation failed" description={error} /> : null}
 
             <Button
-              label="Generate My AI Pack"
+              label="Generate My Bot App"
               variant="primary"
               size="lg"
               isLoading={isGenerating}
@@ -217,7 +310,7 @@ export default function CreatePage() {
               onClick={handleGenerate}
             />
             <Text type="supporting" color="secondary">
-              No account needed. Your pack is saved in this browser.
+              No account needed. Your bot is saved in this browser.
             </Text>
           </VStack>
         </Card>
@@ -225,14 +318,12 @@ export default function CreatePage() {
         <VStack gap={4}>
           <Card padding={5} variant="muted">
             <VStack gap={2}>
-              <Heading level={3}>Coach vs Trainee</Heading>
+              <Heading level={3}>What this is</Heading>
               <Text>
-                <strong>Coach</strong> - the big cloud teacher (Gemini). It writes the persona and the
-                dataset. It never ships to you.
+                <strong>Not a chatbot.</strong> A worker bot app that does one boring job you repeat.
               </Text>
-              <Text>
-                <strong>Trainee</strong> - the small Qwen model you train. It learns from the Coach and
-                is what you download.
+              <Text color="secondary">
+                Grok replaces redundant work on their cloud. ForgeMyAI replaces it on your computer — offline, owned by you.
               </Text>
             </VStack>
           </Card>
@@ -240,9 +331,9 @@ export default function CreatePage() {
           <Card padding={5}>
             <VStack gap={2}>
               <Heading level={3}>What you get</Heading>
-              <Text>· 500 Q&amp;A training pairs (dataset.jsonl)</Text>
-              <Text>· Unsloth LoRA training script + config</Text>
-              <Text>· One-click Colab notebook</Text>
+              <Text>· A Bot App (local, offline) that does your repeatable job</Text>
+              <Text>· 500 task Q&amp;A pairs (dataset.jsonl)</Text>
+              <Text>· Unsloth training script + Colab notebook</Text>
               <Text>· Modelfile, installers and a beginner README</Text>
             </VStack>
           </Card>

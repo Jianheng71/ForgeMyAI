@@ -65,7 +65,10 @@ export function parsePackPayload(body: unknown): PackPayload {
     ? (inputRecord.personality as Personality)
     : 'Funny';
 
-  const input: CreateInput = { idea, baseModel, language, personality };
+  const job = typeof inputRecord.job === 'string' ? inputRecord.job.trim().slice(0, 200) : undefined;
+  const timesPerDay = typeof inputRecord.timesPerDay === 'number' && Number.isFinite(inputRecord.timesPerDay) ? Math.max(0, Math.min(999, inputRecord.timesPerDay)) : undefined;
+  const minsPerTask = typeof inputRecord.minsPerTask === 'number' && Number.isFinite(inputRecord.minsPerTask) ? Math.max(0, Math.min(999, inputRecord.minsPerTask)) : undefined;
+  const input: CreateInput = { idea, baseModel, language, personality, job, timesPerDay, minsPerTask };
   const persona = asPersona(record.persona);
   if (!persona) throw new Error('Missing or invalid persona');
 

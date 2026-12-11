@@ -12,6 +12,12 @@ export interface CreateInput {
   baseModel: BaseModel;
   language: Language;
   personality: Personality;
+  /** Redundant-work job label (v2 reframe). */
+  job?: string;
+  /** How many times per day the user does this job. */
+  timesPerDay?: number;
+  /** Minutes per task. */
+  minsPerTask?: number;
 }
 
 export interface QAPair {

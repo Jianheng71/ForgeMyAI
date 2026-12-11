@@ -41,6 +41,134 @@ function templateValues(payload: PackPayload): Record<string, string> {
   };
 }
 
+function escHtml(s: string): string {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function buildBotAppHtml(payload: PackPayload): string {
+  const name = payload.persona.persona_name;
+  const job = payload.input.job || 'Replace a redundant job';
+  const times = payload.input.timesPerDay || 0;
+  const mins = payload.input.minsPerTask || 0;
+  const hrs = ((times * mins * 7) / 60).toFixed(1);
+  const samples = [...(payload.samples || []), ...(payload.extraPairs || [])].slice(0, 60);
+  const tasks = samples.slice(0, 3).map((p, i) => ({ label: p.question.length > 42 ? p.question.slice(0, 42) + '…' : p.question, q: p.question, a: p.answer, i }));
+  while (tasks.length < 3) {
+    const fallback = ['Do the main task','Handle a common question','Give the standard answer'][tasks.length];
+    tasks.push({ label: fallback, q: fallback, a: `I am ${name}. ${fallback} based on my training.`, i: tasks.length });
+  }
+  const data = JSON.stringify({ name, job, hrs, times, mins, system: payload.persona.system_prompt, samples, tasks }).replace(/<\//g,'<\\/');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${escHtml(name)} - Bot App</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#fafafa;color:#111}
+  .wrap{max-width:900px;margin:0 auto;padding:24px}
+  .card{background:#fff;border:1px solid #e5e5e5;border-radius:14px;padding:20px;margin-bottom:16px}
+  h1{margin:0 0 6px;font-size:28px} h2{margin:0 0 10px;font-size:18px}
+  .muted{color:#555;font-size:14px}
+  .pill{display:inline-block;background:#f2f2f2;border-radius:999px;padding:6px 10px;font-size:12px;margin:4px 6px 0 0}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  button{border:1px solid #ddd;background:#fff;border-radius:10px;padding:10px 14px;cursor:pointer;font-size:14px}
+  button.primary{background:#111;color:#fff;border-color:#111}
+  button.big{padding:16px 18px;font-size:15px;font-weight:600;min-width:220px;text-align:left}
+  .hidden{display:none}
+  .chat{height:280px;overflow:auto;border:1px solid #eee;border-radius:10px;padding:12px;background:#fcfcfc;margin-bottom:10px}
+  .msg{margin:8px 0;padding:10px 12px;border-radius:10px;max-width:85%}
+  .me{background:#111;color:#fff;margin-left:auto}
+  .bot{background:#f1f1f1}
+  input[type=text]{flex:1;padding:12px;border:1px solid #ddd;border-radius:10px;font-size:14px}
+  .answer{white-space:pre-wrap;background:#f7f7f7;border:1px solid #eee;border-radius:10px;padding:14px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>${escHtml(name)}</h1>
+    <div class="muted">Job: ${escHtml(job)} • Saves ${escHtml(hrs)} hrs/week • Local • Offline</div>
+    <div style="margin-top:10px">
+      <span class="pill">Local bot app</span><span class="pill">Offline</span><span class="pill">Yours forever</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:14px">
+      <button id="tabChat" class="primary" onclick="showMode('chat')">Chat Mode</button>
+      <button id="tabJob" onclick="showMode('job')">Do My Job Mode</button>
+    </div>
+
+    <div id="chatMode">
+      <h2>Chat with ${escHtml(name)}</h2>
+      <div class="muted" style="margin-bottom:10px">Local preview chat. This bot answers from your training tasks.</div>
+      <div id="chat" class="chat"></div>
+      <div class="row">
+        <input id="msg" type="text" placeholder="Type a message..." onkeydown="if(event.key==='Enter') send()"/>
+        <button class="primary" onclick="send()">Send</button>
+      </div>
+    </div>
+
+    <div id="jobMode" class="hidden">
+      <h2>Do My Job Mode</h2>
+      <div class="muted" style="margin-bottom:12px">Click a repeatable task. The bot does it instantly.</div>
+      <div class="row" id="taskButtons"></div>
+      <div id="jobAnswer" class="answer hidden"></div>
+      <div style="margin-top:10px"><button id="copyBtn" class="hidden" onclick="copyAnswer()">Copy answer</button></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>How to use</h2>
+    <div class="muted">This is your local bot app. Open this file anytime. For the full trained model, use the ZIP's README + Colab notebook to train and run with Ollama.</div>
+  </div>
+</div>
+<script>
+const DATA = ${data};
+function showMode(m){
+  document.getElementById('chatMode').classList.toggle('hidden', m!=='chat');
+  document.getElementById('jobMode').classList.toggle('hidden', m!=='job');
+  document.getElementById('tabChat').className = m==='chat'?'primary':'';
+  document.getElementById('tabJob').className = m==='job'?'primary':'';
+}
+function addMsg(text, who){
+  const d=document.createElement('div'); d.className='msg '+who; d.textContent=text;
+  const c=document.getElementById('chat'); c.appendChild(d); c.scrollTop=c.scrollHeight;
+}
+function findAnswer(text){
+  const t=text.toLowerCase();
+  let best=null, score=0;
+  for(const qa of DATA.samples){
+    const q=qa.question.toLowerCase();
+    let s=0; for(const w of t.split(/\s+/).filter(x=>x.length>2)){ if(q.includes(w)) s++; }
+    if(t && q.includes(t.slice(0,20))) s+=2;
+    if(s>score){score=s; best=qa;}
+  }
+  if(best && score>0) return best.answer;
+  return DATA.samples[0] ? DATA.samples[0].answer : ("I'm "+DATA.name+". I handle: "+DATA.job);
+}
+function send(){
+  const inp=document.getElementById('msg'); const text=inp.value.trim(); if(!text) return;
+  inp.value=''; addMsg(text,'me');
+  setTimeout(()=>addMsg(findAnswer(text),'bot'), 200);
+}
+function renderTasks(){
+  const wrap=document.getElementById('taskButtons');
+  DATA.tasks.forEach((t,idx)=>{
+    const b=document.createElement('button'); b.className='big'; b.textContent=t.label;
+    b.onclick=()=>{ const ans=document.getElementById('jobAnswer'); ans.classList.remove('hidden'); ans.textContent=t.a; document.getElementById('copyBtn').classList.remove('hidden'); window._lastAnswer=t.a; };
+    wrap.appendChild(b);
+  });
+}
+function copyAnswer(){ navigator.clipboard.writeText(window._lastAnswer||''); const b=document.getElementById('copyBtn'); b.textContent='Copied!'; setTimeout(()=>b.textContent='Copy answer',1200); }
+addMsg("Hi. I'm "+DATA.name+". Tell me what you need and I'll do this job: "+DATA.job+".", 'bot');
+renderTasks();
+</script>
+</body>
+</html>`;
+}
+
 export function renderTrainPy(payload: PackPayload): string {
   return render(readTemplate('train.py'), templateValues(payload));
 }
@@ -237,6 +365,7 @@ export async function buildZip(payload: PackPayload): Promise<Buffer> {
   const jsonl = toDatasetJsonl(pairs, payload.persona.system_prompt);
 
   const zip = new JSZip();
+  zip.file('bot-app.html', buildBotAppHtml(payload));
   zip.file('dataset.jsonl', jsonl);
   zip.file('training-config.yaml', buildTrainingConfig(payload));
   zip.file('train.py', renderTrainPy(payload));

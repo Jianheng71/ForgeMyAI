@@ -138,6 +138,10 @@ export default function MyAIsPage() {
                   </VStack>
                   <Badge variant="info" label={`v${pack.version ?? 1}`} />
                 </HStack>
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary">Job: Replaces: {pack.input.job || 'A redundant job you repeat'}</Text>
+                  <Text type="supporting" color="secondary">Time saved: ~{(((pack.input.timesPerDay || 0) * (pack.input.minsPerTask || 0) * 7) / 60).toFixed(1)} hrs / week ({pack.input.timesPerDay || 0}×{pack.input.minsPerTask || 0} min/day)</Text>
+                </VStack>
                 <HStack gap={2} wrap="wrap">
                   <Badge variant="neutral" label={pack.input.personality} />
                   <Badge variant="neutral" label={pack.input.language} />

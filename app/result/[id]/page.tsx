@@ -321,13 +321,32 @@ export default function ResultPage() {
         </VStack>
         <HStack gap={2} wrap="wrap">
           <VStack gap={1} hAlign="end">
-            <Button label="Download ZIP Pack" variant="primary" isLoading={isDownloading} onClick={handleDownload} />
+            <Button label="Download Bot App - Replaces This Job" variant="primary" isLoading={isDownloading} onClick={handleDownload} />
             {pack.demoMode ? <Text type="supporting" color="secondary">Demo ZIP = preview data</Text> : null}
           </VStack>
           <Button label="Open in Colab" variant="secondary" isLoading={isOpeningColab} onClick={handleOpenColab} />
           <Button label={hasShared ? 'Link copied' : 'Copy Share Link'} variant="ghost" onClick={copyShareLink} />
         </HStack>
       </HStack>
+
+      <Card padding={4} variant="muted">
+        <HStack gap={4} wrap="wrap" hAlign="between" width="100%">
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">Job</Text>
+            <Text weight="semibold">Replaces: {pack.input.job || 'A redundant job you repeat'}</Text>
+          </VStack>
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">Time saved</Text>
+            <Text weight="semibold">~{(((pack.input.timesPerDay || 0) * (pack.input.minsPerTask || 0) * 7) / 60).toFixed(1)} hrs / week</Text>
+            <Text type="supporting" color="secondary">{pack.input.timesPerDay || 0} times/day × {pack.input.minsPerTask || 0} mins</Text>
+          </VStack>
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">Mode</Text>
+            <Text weight="semibold">Local bot app • Offline • Yours</Text>
+          </VStack>
+        </HStack>
+      </Card>
+
 
       {pack.demoMode ? (
         <Banner
@@ -387,9 +406,9 @@ export default function ResultPage() {
         </Card>
         <Card padding={4} variant="muted">
           <VStack gap={1}>
-            <Text type="supporting" color="secondary">ZIP pack</Text>
-            <Heading level={3}>8 files</Heading>
-            <Text type="supporting" color="secondary">Dataset, script, notebook, installers</Text>
+            <Text type="supporting" color="secondary">Bot App ZIP</Text>
+            <Heading level={3}>9 files</Heading>
+            <Text type="supporting" color="secondary">Bot app, dataset, script, notebook, installers</Text>
           </VStack>
         </Card>
       </div>

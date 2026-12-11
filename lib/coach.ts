@@ -90,6 +90,8 @@ export interface CoachOptions {
   baseUrl?: string;
   /** Optional user knowledge to ground generation (truncated to 8000 chars). */
   knowledgeText?: string;
+  /** Redundant-work job this bot should replace. */
+  job?: string;
 }
 
 interface ResolvedCoach {
@@ -614,12 +616,23 @@ function knowledgeBlock(knowledgeText?: string): string {
   ].join('\n');
 }
 
+function jobBlock(job?: string): string {
+  const j = (job || '').trim().slice(0, 200);
+  if (!j) return '';
+  return [
+    '',
+    `This bot's JOB is to replace this redundant work: ${j}.`,
+    'Generate Q&As that are the exact repeatable tasks, not general chat. Each Q&A must be a real task the user repeats.',
+  ].join('\n');
+}
+
 export async function generatePersona(
   input: CreateInput,
   options?: CoachOptions,
 ): Promise<CoachOutput<Persona>> {
   const resolved = resolveCoach(options);
   const knowledgeText = (options?.knowledgeText || '').trim().slice(0, 8000);
+  const job = (options?.job || '').trim().slice(0, 200);
   if (!resolved.apiKey) {
     const label = providerLabel(resolved.provider);
     return {
@@ -635,8 +648,8 @@ export async function generatePersona(
   try {
     const persona = await callCoachJson<unknown>(
       {
-        system: COACH_SYSTEM_PROMPT + knowledgeBlock(knowledgeText),
-        prompt: buildPersonaPrompt(input) + knowledgeBlock(knowledgeText),
+        system: COACH_SYSTEM_PROMPT + jobBlock(job) + knowledgeBlock(knowledgeText),
+        prompt: buildPersonaPrompt(input) + jobBlock(job) + knowledgeBlock(knowledgeText),
         temperature: 0.9,
         maxTokens: 8192,
         json: true,
