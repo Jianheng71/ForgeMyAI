@@ -2,7 +2,7 @@
 
 **One Local AI. One Job. Precisely.**
 
-ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Buy once, own forever.
+ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Worried about high subscription fees for Grok or other bots? This tackles that problem.
 
 > **Honest note:** 1-epoch proof on M4: style shifts, Cantonese still imperfect. Full 3-epoch Colab run = better quality. See [TRAINING-TEST.md](./TRAINING-TEST.md) for BEFORE/AFTER.
 
@@ -18,7 +18,7 @@ ForgeMyAI makes one independent local bot app that does ONE redundant job precis
 | --- | --- | --- |
 | Scope | One big AI, does everything approximately | One small local AI, does one job precisely |
 | Where | Cloud | Local |
-| Price | $20/month rent | $9 once own forever |
+| Price | $20/month rent | No monthly subscription fee |
 | Memory | Forgets you | Remembers you |
 
 ## What is ONE job?

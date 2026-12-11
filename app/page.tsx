@@ -32,7 +32,7 @@ export default function LandingPage() {
           One Local AI. One Job. Precisely.
         </Heading>
         <Text type="large" color="secondary" justify="center" textWrap="balance" style={{ maxWidth: 820 }}>
-          ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Buy once, own forever.
+          ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Worried about high subscription fees for Grok or other bots? This tackles that problem.
         </Text>
         <HStack gap={2} wrap="wrap">
           <Button label="Build My One-Job Bot" variant="primary" size="lg" href="/create" />
@@ -70,7 +70,7 @@ export default function LandingPage() {
             <VStack gap={2}>
               <Badge variant="success" label="ForgeMyAI" />
               <Heading level={3}>One small local AI, does one job precisely</Heading>
-              <Text color="secondary">Local. $9 once own forever. Remembers you.</Text>
+              <Text color="secondary">Local. No monthly subscription fee. Remembers you.</Text>
             </VStack>
           </Card>
         </div>
@@ -97,7 +97,7 @@ export default function LandingPage() {
 
       <VStack gap={3} hAlign="center" paddingBlock={6}>
         <Heading level={2} justify="center">One Local AI. One Job. Precisely.</Heading>
-        <Text color="secondary" justify="center">Buy once, own forever. No login. No cloud lock-in.</Text>
+        <Text color="secondary" justify="center">No monthly subscription fee. No login. No cloud lock-in.</Text>
         <Button label="Build My One-Job Bot" variant="primary" size="lg" href="/create" />
       </VStack>
 

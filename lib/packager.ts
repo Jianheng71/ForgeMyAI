@@ -123,7 +123,7 @@ function buildBotAppHtml(payload: PackPayload): string {
   <div class="card">
     <h2>How to use</h2>
     <div class="muted">This is your local bot app. Open this file anytime. For the full trained model, use the ZIP's README + Colab notebook to train and run with Ollama.</div>
-    <div class="muted" style="margin-top:10px;font-weight:600">One Local AI. One Job. Precisely. Buy once, own forever.</div>
+    <div class="muted" style="margin-top:10px;font-weight:600">One Local AI. One Job. Precisely. No monthly subscription fee.</div>
   </div>
 </div>
 <script>
