@@ -77,6 +77,7 @@ export function parsePackPayload(body: unknown): PackPayload {
 
   const samples = asQaPairs(record.samples).slice(0, 20);
   const extraPairs = asQaPairs(record.extraPairs);
+  const knowledgeText = typeof record.knowledgeText === 'string' ? record.knowledgeText.slice(0, 8000) : undefined;
 
-  return { input, persona, samples, extraPairs };
+  return { input, persona, samples, extraPairs, knowledgeText };
 }

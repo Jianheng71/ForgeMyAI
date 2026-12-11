@@ -49,3 +49,33 @@ export function countMethodCards(pairs: QAPair[]): number {
   }
   return methods.size;
 }
+
+export function methodSignature(method: string): string {
+  return (method || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 140);
+}
+
+/** Different jobs must not share the exact same method text. */
+export function methodsDiffer(a: QAPair | string, b: QAPair | string): boolean {
+  const ma = typeof a === 'string' ? a : a.method || '';
+  const mb = typeof b === 'string' ? b : b.method || '';
+  return methodSignature(ma) !== methodSignature(mb);
+}
+
+/**
+ * Quality-gate rule: a method is reusable *within* one job, but two different
+ * jobs may not ship the same method text. If they do, the Coach must
+ * regenerate instead of pretending the method is specific.
+ */
+export function methodsAreDistinctAcrossJobs(pairs: QAPair[]): boolean {
+  const signatureToAbility = new Map<string, string>();
+  for (const pair of pairs) {
+    const method = methodSignature(pair.method || '');
+    if (!method) continue;
+    const ability = (pair.coreAbility || '').trim().toLowerCase();
+    if (!ability) continue;
+    const previousAbility = signatureToAbility.get(method);
+    if (previousAbility !== undefined && previousAbility !== ability) return false;
+    if (previousAbility === undefined) signatureToAbility.set(method, ability);
+  }
+  return true;
+}

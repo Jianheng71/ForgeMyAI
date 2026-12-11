@@ -26,6 +26,7 @@ async function downloadPack(pack: Pack) {
       persona: pack.persona,
       samples: pack.samples,
       extraPairs: pack.extraPairs,
+      knowledgeText: pack.knowledgeText,
     }),
   });
   if (!response.ok) {

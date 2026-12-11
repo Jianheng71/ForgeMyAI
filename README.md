@@ -67,6 +67,17 @@ No API key at all? The app still works: a built-in sample Coach generates the pe
 Q&As and fills the dataset to 500 rows. Add a key for any supported provider to get real generation.
 Demo Mode uses hand-written sample data for preview. Real training needs a real provider key.
 
+The Demo Bot App is also a **simple calculator for totals and fractions**. It executes the method
+instead of only matching old text:
+
+- Shop total: `Base + Topping*count + Delivery = Total` (for example `$30 + $5*2 + $10 = $50`).
+- Fractions: LCM -> convert -> add numerators -> keep denominator and simplify (for example `3/4 + 2/3 = 17/12`).
+- Anything outside those two methods returns a clearly labelled sample answer:
+  *"Demo Mode: This is sample answer, real trained model will calculate."*
+
+That label is deliberate: the demo proves the workflow. Only the real trained model generalizes to
+every question.
+
 ## BYOK - Any Provider, Any Model
 
 Bring your own key for the Coach (the teacher model that writes your training data). Keys stay in

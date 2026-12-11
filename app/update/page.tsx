@@ -203,7 +203,7 @@ function UpdateInner() {
                     const response = await fetch('/api/download', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ input: pack.input, persona: h.persona, samples: h.samples, extraPairs: h.extraPairs }),
+                      body: JSON.stringify({ input: pack.input, persona: h.persona, samples: h.samples, extraPairs: h.extraPairs, knowledgeText: pack.knowledgeText }),
                     });
                     if (!response.ok) return;
                     const blob = await response.blob();

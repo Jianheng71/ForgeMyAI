@@ -91,6 +91,7 @@ export async function POST(request: Request) {
   };
   const knowledgeText = typeof body.knowledgeText === 'string' ? body.knowledgeText.slice(0, 8000) : '';
   const job = typeof body.job === 'string' ? body.job.slice(0, 200) : '';
+  if (job) input.job = job;
 
   try {
     const result = await generatePersona(input, { ...coachOpts, knowledgeText, job });

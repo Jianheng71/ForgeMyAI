@@ -25,7 +25,7 @@ interface Message {
   content: string;
 }
 
-export function ChatPreview({ persona }: { persona: Persona }) {
+export function ChatPreview({ persona, knowledgeText = '' }: { persona: Persona; knowledgeText?: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -61,7 +61,7 @@ export function ChatPreview({ persona }: { persona: Persona }) {
           // backward compat
           ...(provider === 'gemini' && userKey ? { 'x-gemini-key': userKey } : {}),
         },
-        body: JSON.stringify({ persona, messages: next }),
+        body: JSON.stringify({ persona, messages: next, knowledgeText }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || 'Chat failed');

@@ -191,6 +191,7 @@ export default function ResultPage() {
           persona: pack.persona,
           samples: pack.samples,
           extraPairs: pack.extraPairs,
+          knowledgeText: pack.knowledgeText,
         }),
       });
       if (!response.ok) {
@@ -227,6 +228,7 @@ export default function ResultPage() {
           persona: pack.persona,
           samples: pack.samples,
           extraPairs: pack.extraPairs,
+          knowledgeText: pack.knowledgeText,
         }),
       });
       if (!response.ok) throw new Error('Could not build the notebook.');
@@ -474,7 +476,12 @@ export default function ResultPage() {
             <Button label="Update this AI" variant="secondary" size="sm" href={`/update?id=${encodeURIComponent(pack.id)}`} />
           </HStack>
         </HStack>
-        <ChatPreview persona={pack.persona} />
+        {pack.demoMode ? (
+          <Text type="supporting" color="secondary">
+            Demo Mode: Simple calculator for totals/fractions. Real model generalizes to all questions.
+          </Text>
+        ) : null}
+        <ChatPreview persona={pack.persona} knowledgeText={pack.knowledgeText} />
       </VStack>
 
       <Divider />

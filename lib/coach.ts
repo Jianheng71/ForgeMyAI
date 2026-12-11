@@ -5,7 +5,7 @@ import {
   QAPair,
   TARGET_DATASET_SIZE,
 } from './types';
-import { filterFishingPairs } from './quality-gate';
+import { filterFishingPairs, methodsAreDistinctAcrossJobs } from './quality-gate';
 import {
   callCoachProvider,
   defaultModelFor,
@@ -15,6 +15,14 @@ import {
   readServerKey,
 } from './providers';
 import { detectDemoDomain, DEMO_SAMPLES, buildGenericDemoPairs } from './demo-samples';
+import { demoAnswer } from './bot-app';
+import {
+  extractPriceItems,
+  formatMoney,
+  fractionBreakdown,
+  orderBreakdown,
+  solveFraction,
+} from './demo-calc';
 
 /**
  * The Coach is the teacher: a cloud model (any provider the user brings a key
@@ -258,12 +266,13 @@ function asQaList(value: unknown): QAPair[] {
   return pairs;
 }
 
-function ensureFishingFields(pair: QAPair, fallbackAbility = 'Handle this job precisely'): QAPair {
+function ensureFishingFields(pair: QAPair, fallbackAbility = 'Handle this job precisely', idea = ''): QAPair {
   if (pair.method && pair.method.trim().length > 20) return pair;
-  const method = `FISHING METHOD: Step 1: Identify what the user is asking for. Step 2: Look up the exact fact/rule from the knowledge or job context. Step 3: Apply the rule to the specific details in the question. Step 4: Give the precise final answer with a short breakdown.`;
+  const kind = detectJobKind(`${idea} ${pair.question} ${fallbackAbility}`);
+  const specific = buildSpecificMethod(kind, '', idea);
   const reasoning = pair.reasoning?.trim() || `Apply method: identify the request "${pair.question.slice(0, 60)}", use the relevant fact/rule, then give the precise answer.`;
-  const coreAbility = pair.coreAbility?.trim() || fallbackAbility;
-  return { ...pair, coreAbility, method, reasoning };
+  const coreAbility = pair.coreAbility?.trim() || specific.coreAbility || fallbackAbility;
+  return { ...pair, coreAbility, method: specific.method, reasoning };
 }
 
 function dedupePairs(pairs: QAPair[], seen = new Set<string>()): QAPair[] {
@@ -411,7 +420,7 @@ export function fallbackPersona(input: CreateInput, knowledgeText = ''): Persona
       input.language,
       20,
       new Set(),
-      input.idea,
+      `${input.idea}${input.job ? ` ${input.job}` : ''}`,
       knowledgeText,
     ),
   };
@@ -425,43 +434,434 @@ function sample<T>(items: T[], index: number): T {
  * Demo Mode samples. These are hand-written (not template-swapped) so the
  * preview ZIP is honest and usable. Real training still needs a real provider key.
  */
-function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string): QAPair[] {
-  const raw = knowledgeText.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
-  // Extract "fact" lines (short meaningful lines)
-  const facts = raw.filter((l) => l.length >= 3 && l.length <= 140);
+type JobKind = 'shop' | 'tutor' | 'creator' | 'office' | 'coach' | 'generic';
+
+type MethodSpec = { coreAbility: string; method: string };
+
+type MethodRegistry = {
+  total: MethodSpec;
+  price: MethodSpec;
+  fraction: MethodSpec;
+  explain: MethodSpec;
+  caption: MethodSpec;
+  office: MethodSpec;
+  coach: MethodSpec;
+  generic: MethodSpec;
+};
+
+function detectJobKind(text: string): JobKind {
+  const t = text.toLowerCase();
+  // Writing jobs win over venue words: "cafe captions" is a caption job, not a shop job.
+  if (/(caption|ig\b|instagram|social post|email|copywrit|write|creator|content)/.test(t)) return 'creator';
+  if (/(tutor|student|fraction|math|dse|homework|school|teach)/.test(t)) return 'tutor';
+  if (/(report|summar|meeting|notes|office|weekly)/.test(t)) return 'office';
+  if (/(gym|coach|form|squat|workout|training)/.test(t)) return 'coach';
+  if (/(shop|cafe|bubble tea|menu|price|delivery|customer|order|restaurant|store)/.test(t)) return 'shop';
+  return 'generic';
+}
+
+function extractPrices(text: string): { name: string; price: number; each: boolean }[] {
+  return extractPriceItems(text);
+}
+
+function shortItemName(value: string): string {
+  return value
+    .replace(/\s+(?:base|topping|fee|price|cost)$/i, '')
+    .replace(/^(?:menu|price|cost|and|with|plus|for|item|items)\s+/i, '')
+    .trim();
+}
+
+function pluralize(value: string, count: number): string {
+  if (count === 1 || /s$/i.test(value)) return value;
+  return `${value}s`;
+}
+
+function findPriceItemBy(items: { name: string; price: number }[], pattern: RegExp): { name: string; price: number } | undefined {
+  return items.find((item) => pattern.test(item.name));
+}
+
+function buildMethodRegistry(kind: JobKind, knowledgeText: string, idea: string): MethodRegistry {
+  const prices = extractPrices(`${knowledgeText}\n${idea}`);
+  const base = findPriceItemBy(prices, /bubble|tea|base|main|drink|coffee|latte/i) || prices[0];
+  const topping = findPriceItemBy(prices, /pearl|boba|topping|extra|add/i) || prices.find((item) => item !== base) || prices[1];
+  const delivery = findPriceItemBy(prices, /deliver|shipping|fee/i) || prices.find((item) => item !== base && item !== topping) || prices[2];
+  const baseText = base ? `${shortItemName(base.name)} $${base.price}` : 'base item price';
+  const toppingText = topping ? `${shortItemName(topping.name)} $${topping.price} each` : 'topping price';
+  const deliveryText = delivery ? `${shortItemName(delivery.name)} $${delivery.price}` : 'delivery fee';
+
+  return {
+    total: {
+      coreAbility: 'Shop-Total: Calculate order total',
+      method: `FISHING METHOD: Step 1: Base price from menu (${baseText}). Step 2: Topping price x count (${toppingText} x how many the user asks for). Step 3: Delivery fee (${deliveryText} if delivery is requested). Step 4: Add all: Base + Topping*count + Delivery = Total. Show the breakdown line by line.`,
+    },
+    price: {
+      coreAbility: 'Shop-Price: Look up the exact price',
+      method: `FISHING METHOD: Step 1: Find the exact item in the menu knowledge (for example ${baseText}). Step 2: Read the price next to that item. Step 3: If the price says each, multiply by the quantity asked. Step 4: State the price and the exact menu fact you used.`,
+    },
+    fraction: {
+      coreAbility: 'Tutor-Fractions: Add fractions with different denominators',
+      method: `FISHING METHOD: Step 1: Find common denominator (LCM) of the denominators. Step 2: Convert both fractions to that denominator. Step 3: Add numerators. Step 4: Keep the denominator, simplify if possible. Example: 3/4 + 2/3 -> LCM 12 -> 9/12 + 8/12 = 17/12.`,
+    },
+    explain: {
+      coreAbility: 'Tutor-Explain: Explain a concept step by step',
+      method: `FISHING METHOD: Step 1: Say the idea in one plain sentence. Step 2: Show one small numeric example. Step 3: Name the most common mistake. Step 4: Give one quick check question so the student proves they understood.`,
+    },
+    caption: {
+      coreAbility: 'Creator-Caption: Write on-brand captions',
+      method: `FISHING METHOD: Step 1: Read the brand voice and audience from the knowledge. Step 2: Pick one product or moment as the hook. Step 3: Write 2-3 short lines in that voice. Step 4: End with one clear call to action and check the tone against the brand rules.`,
+    },
+    office: {
+      coreAbility: 'Summarize notes into a report',
+      method: `FISHING METHOD: Step 1: Extract decisions, action items, and owners from the notes. Step 2: Group related points under clear headings. Step 3: Write one-line summaries with dates and numbers. Step 4: End with next actions and deadlines.`,
+    },
+    coach: {
+      coreAbility: 'Coach repeatable form corrections',
+      method: `FISHING METHOD: Step 1: Identify the movement and the user's current form issue. Step 2: Give one cue that fixes the root cause. Step 3: Prescribe sets and reps plus a check for next session. Step 4: Ask for a video or feedback and adjust one variable.`,
+    },
+    generic: {
+      coreAbility: 'Handle the repeated job precisely',
+      method: `FISHING METHOD: Step 1: Identify the exact request from the user's words. Step 2: Look up the matching fact or rule in the knowledge. Step 3: Apply that rule to the specific values in the question. Step 4: Give the precise answer with a short breakdown.`,
+    },
+  };
+}
+
+function buildSpecificMethod(kind: JobKind, knowledgeText: string, idea: string): MethodSpec {
+  const registry = buildMethodRegistry(kind, knowledgeText, idea);
+  switch (kind) {
+    case 'shop':
+      return registry.total;
+    case 'tutor':
+      return registry.fraction;
+    case 'creator':
+      return registry.caption;
+    case 'office':
+      return registry.office;
+    case 'coach':
+      return registry.coach;
+    default:
+      return registry.generic;
+  }
+}
+
+function methodForQuestion(kind: JobKind, question: string, registry: MethodRegistry): MethodSpec {
+  const q = question.toLowerCase();
+  if (kind === 'shop') {
+    const isTotal = /(total|order|deliver|shipping|with\s+\d+\s*(?:pearl|boba|topping|extra)|plus|\+\s*\$)/.test(q);
+    return isTotal ? registry.total : registry.price;
+  }
+  if (kind === 'tutor') {
+    const isFraction = /(\d+\s*\/\s*\d+)|fraction|denominator|numerator/.test(q);
+    return isFraction ? registry.fraction : registry.explain;
+  }
+  if (kind === 'creator') return registry.caption;
+  if (kind === 'office') return registry.office;
+  if (kind === 'coach') return registry.coach;
+  return registry.generic;
+}
+
+function fillWithRecall(
+  pairs: QAPair[],
+  items: string[],
+  kind: JobKind,
+  registry: MethodRegistry,
+  personaName: string,
+  all: string,
+): QAPair[] {
+  const templates = [
+    (it: string) => ({
+      question: `What can you tell me about ${it}?`,
+      answer: `Based on the knowledge I was given: ${it}. ${personaName} here — I only answer from the info you uploaded, so if you need more detail, add it to the knowledge.`,
+    }),
+    (it: string) => ({
+      question: `Do you have ${it}?`,
+      answer: `Yes — from the uploaded knowledge: ${it}. If you want exact options or prices, I can only confirm what is in that knowledge.`,
+    }),
+    (it: string) => ({
+      question: `How much is ${it}?`,
+      answer: `From the uploaded knowledge: ${it}. I’m using the facts you provided, not guessing.`,
+    }),
+    (it: string) => ({
+      question: `Give me details about ${it}.`,
+      answer: `Here is what the knowledge says: ${it}. If something is missing, upload more details and I’ll use them.`,
+    }),
+    (it: string) => ({
+      question: `A customer asks about ${it}. What should I say?`,
+      answer: `You can say: "${it}." That answer comes directly from your uploaded knowledge, so it stays accurate.`,
+    }),
+    (it: string) => ({
+      question: `Is ${it} available?`,
+      answer: `According to the uploaded knowledge: ${it}. I won’t invent availability beyond what the knowledge says.`,
+    }),
+    (it: string) => ({
+      question: `What should I know about ${it}?`,
+      answer: `Key fact from your knowledge: ${it}. ${personaName} can answer follow-up questions based on the same uploaded info.`,
+    }),
+    (it: string) => ({
+      question: `Can you recommend something related to ${it}?`,
+      answer: `From what I know: ${it}. I can only recommend items or facts that appear in your uploaded knowledge.`,
+    }),
+  ];
+  let i = 0;
+  while (pairs.length < 20 && i < 160) {
+    const item = items[Math.max(items.length - 1, 0)] ? items[i % Math.max(items.length, 1)] : all.slice(0, 60);
+    const template = templates[i % templates.length];
+    i += 1;
+    const basePair = template(item);
+    if (pairs.some((pair) => pair.question === basePair.question)) continue;
+    const spec = methodForQuestion(kind, basePair.question, registry);
+    pairs.push({
+      question: basePair.question,
+      coreAbility: spec.coreAbility,
+      method: spec.method,
+      reasoning: `Apply method to "${basePair.question.slice(0, 70)}" using only the uploaded knowledge.`,
+      answer: basePair.answer,
+    });
+  }
+  return pairs;
+}
+
+function buildShopDemoPairs(
+  knowledgeText: string,
+  idea: string,
+  registry: MethodRegistry,
+  personaName: string,
+  items: string[],
+): QAPair[] {
+  const prices = extractPrices(`${knowledgeText}\n${idea}`);
+  const base = findPriceItemBy(prices, /bubble|tea|base|main|drink|coffee|latte/i) || prices[0];
+  const topping = findPriceItemBy(prices, /pearl|boba|topping|extra|add/i) || prices.find((item) => item !== base) || prices[1];
+  const delivery = findPriceItemBy(prices, /deliver|shipping|fee/i) || prices.find((item) => item !== base && item !== topping) || prices[2];
+  const pairs: QAPair[] = [];
+
+  if (base && topping) {
+    const count = 2;
+    const deliveryPrice = delivery?.price ?? 0;
+    const total = base.price + topping.price * count + deliveryPrice;
+    const baseName = shortItemName(base.name);
+    const toppingName = shortItemName(topping.name);
+    const toppingPlural = pluralize(toppingName, count);
+    const breakdown = orderBreakdown({
+      baseName,
+      basePrice: base.price,
+      toppingName,
+      toppingPrice: topping.price,
+      toppingCount: count,
+      delivery: deliveryPrice,
+      total,
+    }).join('\n');
+    const reasoning = `Apply the total method: base ${baseName} $${base.price}; topping ${toppingName} $${topping.price} x ${count}; delivery $${deliveryPrice}. Then add them.`;
+
+    pairs.push({
+      question: `How much is ${baseName} with ${count} ${toppingPlural.toLowerCase()} + delivery ${formatMoney(deliveryPrice)}?`,
+      coreAbility: registry.total.coreAbility,
+      method: registry.total.method,
+      reasoning,
+      answer: breakdown,
+    });
+    pairs.push({
+      question: `How much is ${baseName} with ${count} ${toppingPlural.toLowerCase()} + delivery?`,
+      coreAbility: registry.total.coreAbility,
+      method: registry.total.method,
+      reasoning,
+      answer: breakdown,
+    });
+    pairs.push({
+      question: `Customer orders ${baseName} with ${count} ${toppingPlural.toLowerCase()} and delivery. What is the total?`,
+      coreAbility: registry.total.coreAbility,
+      method: registry.total.method,
+      reasoning,
+      answer: breakdown,
+    });
+    pairs.push({
+      question: `How much is ${baseName}?`,
+      coreAbility: registry.price.coreAbility,
+      method: registry.price.method,
+      reasoning: `Apply the price method: find ${baseName} in the menu, read the price, and do not add anything the customer did not ask for.`,
+      answer: `Step 1: Find ${baseName} in the menu knowledge.\nStep 2: The price is ${formatMoney(base.price)}.\nStep 3: No quantity was requested, so no multiplication is needed.\nAnswer: ${formatMoney(base.price)}`,
+    });
+    pairs.push({
+      question: `How much are ${toppingPlural.toLowerCase()}?`,
+      coreAbility: registry.price.coreAbility,
+      method: registry.price.method,
+      reasoning: `Apply the price method: find ${toppingName} in the menu and read the per-item price.`,
+      answer: `From the menu knowledge: ${toppingName} is ${formatMoney(topping.price)} each. Multiply by the quantity only if the customer asks for more than one.`,
+    });
+  }
+
+  if (delivery) {
+    pairs.push({
+      question: 'How much is delivery?',
+      coreAbility: registry.price.coreAbility,
+      method: registry.price.method,
+      reasoning: 'Apply the price method: find the delivery line in the knowledge and read the fee.',
+      answer: `From the menu knowledge: delivery is ${formatMoney(delivery.price)}.`,
+    });
+  }
+
+  if (base) {
+    pairs.push({
+      question: `What is the base price of ${shortItemName(base.name)}?`,
+      coreAbility: registry.price.coreAbility,
+      method: registry.price.method,
+      reasoning: `Apply the price method: find ${shortItemName(base.name)} in the menu and read the base price.`,
+      answer: `The base price is ${formatMoney(base.price)}. This is the price before toppings and delivery.`,
+    });
+  }
+
+  return fillWithRecall(pairs, items, 'shop', registry, personaName, items.join(', '));
+}
+
+function buildTutorDemoPairs(
+  registry: MethodRegistry,
+  personaName: string,
+  items: string[],
+): QAPair[] {
+  const pairs: QAPair[] = [];
+  const fractionExample = solveFraction('3/4 + 2/3');
+  const fractionExample2 = solveFraction('1/2 + 1/3');
+  if (fractionExample) {
+    pairs.push({
+      question: 'What is 3/4 + 2/3?',
+      coreAbility: registry.fraction.coreAbility,
+      method: registry.fraction.method,
+      reasoning: 'Apply the fraction method: LCM 12, convert to 9/12 and 8/12, add numerators, keep denominator.',
+      answer: fractionBreakdown(fractionExample).join('\n'),
+    });
+  }
+  if (fractionExample2) {
+    pairs.push({
+      question: 'What is 1/2 + 1/3?',
+      coreAbility: registry.fraction.coreAbility,
+      method: registry.fraction.method,
+      reasoning: 'Apply the fraction method: LCM 6, convert to 3/6 and 2/6, add numerators, keep denominator.',
+      answer: fractionBreakdown(fractionExample2).join('\n'),
+    });
+  }
+  pairs.push(
+    {
+      question: 'How do I add fractions with different denominators?',
+      coreAbility: registry.fraction.coreAbility,
+      method: registry.fraction.method,
+      reasoning: 'Explain the method steps, then show the 3/4 + 2/3 example with concrete numbers.',
+      answer: 'Step 1: Find the common denominator (LCM).\nStep 2: Convert both fractions to that denominator.\nStep 3: Add the numerators.\nStep 4: Keep the denominator and simplify if possible.\nExample: 3/4 + 2/3 -> LCM 12 -> 9/12 + 8/12 = 17/12.',
+    },
+    {
+      question: 'Explain fractions to a beginner.',
+      coreAbility: registry.explain.coreAbility,
+      method: registry.explain.method,
+      reasoning: 'Apply the explanation method: one plain sentence, one small example, one common mistake, one check question.',
+      answer: 'A fraction shows part of a whole: the bottom number is how many equal pieces, and the top number is how many you have.\nExample: 3/4 means 3 out of 4 equal pieces.\nCommon mistake: adding the bottom numbers, like 1/2 + 1/3 = 2/5. That is wrong because the piece sizes are different.\nCheck question: What does 2/5 mean in plain words?',
+    },
+    {
+      question: 'Why do we need a common denominator?',
+      coreAbility: registry.explain.coreAbility,
+      method: registry.explain.method,
+      reasoning: 'Apply the explanation method: one plain sentence, a small numeric example, the common mistake, and a quick check.',
+      answer: 'You need a common denominator because you can only add pieces that are the same size.\nExample: 1/2 and 1/3 are different-sized pieces, but 3/6 and 2/6 are both sixths, so 3/6 + 2/6 = 5/6.\nCommon mistake: adding tops and bottoms separately.\nCheck question: What common denominator would you use for 1/4 + 1/6?',
+    },
+    {
+      question: 'What is the most common mistake when adding fractions?',
+      coreAbility: registry.explain.coreAbility,
+      method: registry.explain.method,
+      reasoning: 'Apply the explanation method: name the mistake, show the wrong versus right example, and give a check question.',
+      answer: 'The most common mistake is adding the denominators: 1/2 + 1/3 is not 2/5.\nThe right way is to convert first: 3/6 + 2/6 = 5/6.\nCheck question: What is wrong with 2/4 + 1/4 = 3/8?',
+    },
+  );
+  return fillWithRecall(pairs, items, 'tutor', registry, personaName, items.join(', '));
+}
+
+function buildCreatorDemoPairs(
+  knowledgeText: string,
+  registry: MethodRegistry,
+  personaName: string,
+  items: string[],
+): QAPair[] {
+  const productMatch = knowledgeText.match(/(?:product|item|drink|dish|offer)\s*[:=-]\s*([^.\n]{2,60})/i);
+  const product =
+    productMatch?.[1]?.trim() ||
+    items.find((item) => !/voice|audience|brand|tone|style/i.test(item)) ||
+    'the product';
+  const voice = knowledgeText.slice(0, 220).replace(/\s+/g, ' ').trim();
+  return fillWithRecall(
+    [
+      {
+        question: `Write an IG caption for ${product}.`,
+        coreAbility: registry.caption.coreAbility,
+        method: registry.caption.method,
+        reasoning: `Apply the caption method to ${product}: use the brand voice, one hook, 2-3 short lines, and a clear call to action.`,
+        answer: `${product}, made for the moment you need it.\nSmall batch. Big flavour. No fuss.\nTap the link to grab yours today.`,
+      },
+      {
+        question: 'Write a caption in my brand voice.',
+        coreAbility: registry.caption.coreAbility,
+        method: registry.caption.method,
+        reasoning: 'Apply the caption method: read the voice notes, pick one hook, write 2-3 short lines, end with a call to action.',
+        answer: voice
+          ? `Voice notes I am using: ${voice}.\n\nCaption: Slow down. Sip something good. Made fresh for your everyday break.\nOrder today and make the next one yours.`
+          : 'Caption: Slow down. Sip something good. Made fresh for your everyday break.\nOrder today and make the next one yours.',
+      },
+      {
+        question: 'Write a short email about this product.',
+        coreAbility: registry.caption.coreAbility,
+        method: registry.caption.method,
+        reasoning: 'Apply the caption method in email form: keep the brand voice, one hook, short lines, and one call to action.',
+        answer: `Subject: A small upgrade to your day\n\nHi,\n\nWe made ${product} for the moments when you want something simple and good. No long wait, no complicated choice.\n\nTap the link to see it.\n\n${personaName}`,
+      },
+    ],
+    items,
+    'creator',
+    registry,
+    personaName,
+    items.join(', '),
+  );
+}
+
+function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string, idea = ''): QAPair[] {
+  const raw = knowledgeText.replace(/\r/g, '').split('\n').map((line) => line.trim()).filter(Boolean);
+  const facts = raw.filter((line) => line.length >= 3 && line.length <= 160);
   const chunks: string[] = [];
   for (const line of facts) {
-    // split by commas/semicolons too for menu-like content
-    const parts = line.split(/[;,]/).map((p) => p.trim()).filter((p) => p.length >= 2);
-    for (const p of parts) chunks.push(p);
+    const parts = line.split(/[;,]/).map((part) => part.trim()).filter((part) => part.length >= 2);
+    for (const part of parts) chunks.push(part);
   }
   const items = (chunks.length > 0 ? chunks : facts).slice(0, 40);
-  const all = items.join(', ');
-  const pick = (i: number) => items[i % Math.max(items.length, 1)] || subjectFromKnowledge(knowledgeText);
-  const pairs: QAPair[] = [];
-  const method = `FISHING METHOD (use for any question like this): Step 1: Find the matching fact in the uploaded knowledge. Step 2: Extract the exact name/price/rule from that fact. Step 3: If the user asks for a total, add the numbers step by step. Step 4: Give the precise answer with the breakdown and only facts from knowledge.`;
-  const templates = [
-    (it: string) => ({ question: `What can you tell me about ${it}?`, coreAbility: 'Recall exact knowledge fact', method, reasoning: `Apply method: look up "${it}" in knowledge. Found exact fact. No calculation needed. Report the fact precisely.`, answer: `Based on the knowledge I was given: ${it}. ${personaName} here — I only answer from the info you uploaded, so if you need more detail, add it to the knowledge.` }),
-    (it: string) => ({ question: `Do you have ${it}?`, coreAbility: 'Check availability from knowledge', method, reasoning: `Apply method: search knowledge for "${it}". Fact exists in knowledge, so answer yes and cite the exact fact.`, answer: `Yes — from the uploaded knowledge: ${it}. If you want exact options or prices, I can only confirm what is in that knowledge.` }),
-    (it: string) => ({ question: `How much is ${it}?`, coreAbility: 'Recall exact price', method, reasoning: `Apply method: find "${it}" in knowledge. Extract the price/value stated. No guessing.`, answer: `From the uploaded knowledge: ${it}. I’m using the facts you provided, not guessing.` }),
-    (it: string) => ({ question: `Give me details about ${it}.`, coreAbility: 'Explain knowledge fact', method, reasoning: `Apply method: locate "${it}" in knowledge. Return the exact details present; do not add missing facts.`, answer: `Here is what the knowledge says: ${it}. If something is missing, upload more details and I’ll use them.` }),
-    (it: string) => ({ question: `A customer asks about ${it}. What should I say?`, coreAbility: 'Answer customer with exact fact', method, reasoning: `Apply method: identify the asked item "${it}". Use the exact knowledge fact as the reply script.`, answer: `You can say: "${it}." That answer comes directly from your uploaded knowledge, so it stays accurate.` }),
-    (it: string) => ({ question: `Is ${it} available?`, coreAbility: 'Check availability from knowledge', method, reasoning: `Apply method: check knowledge for "${it}". Present = confirm with fact; absent = say not in knowledge.`, answer: `According to the uploaded knowledge: ${it}. I won’t invent availability beyond what the knowledge says.` }),
-    (it: string) => ({ question: `What should I know about ${it}?`, coreAbility: 'Recall exact knowledge fact', method, reasoning: `Apply method: retrieve "${it}" fact and state the key value/rule precisely.`, answer: `Key fact from your knowledge: ${it}. ${personaName} can answer follow-up questions based on the same uploaded info.` }),
-    (it: string) => ({ question: `Can you recommend something related to ${it}?`, coreAbility: 'Recommend from knowledge only', method, reasoning: `Apply method: find related items in knowledge near "${it}". Recommend only items present in knowledge.`, answer: `From what I know: ${it}. I can only recommend items/facts that appear in your uploaded knowledge.` }),
-  ];
-  for (let i = 0; i < 40 && pairs.length < 20; i++) {
-    const it = pick(i);
-    const t = templates[i % templates.length](it);
-    if (pairs.some((p) => p.question === t.question)) continue;
-    pairs.push(t);
+  const kind = detectJobKind(`${idea} ${knowledgeText} ${personaName}`);
+  const registry = buildMethodRegistry(kind, knowledgeText, idea);
+
+  let pairs: QAPair[];
+  if (kind === 'shop') {
+    pairs = buildShopDemoPairs(knowledgeText, idea, registry, personaName, items);
+  } else if (kind === 'tutor') {
+    pairs = buildTutorDemoPairs(registry, personaName, items);
+  } else if (kind === 'creator') {
+    pairs = buildCreatorDemoPairs(knowledgeText, registry, personaName, items);
+  } else {
+    pairs = fillWithRecall([], items, kind, registry, personaName, items.join(', '));
   }
-  // pad with summary questions
+
+  // Guarantee a full 20-row demo set even when the uploaded knowledge is tiny.
+  const fallbackSpec =
+    kind === 'tutor'
+      ? registry.explain
+      : kind === 'creator'
+        ? registry.caption
+        : kind === 'shop'
+          ? registry.price
+          : kind === 'office'
+            ? registry.office
+            : kind === 'coach'
+              ? registry.coach
+              : registry.generic;
+  let n = 1;
   while (pairs.length < 20) {
     pairs.push({
-      question: `Summarize the key info (${pairs.length + 1}).`,
-      answer: `Key facts from your uploaded knowledge: ${all.slice(0, 500)}${all.length > 500 ? '...' : ''}`,
+      question: `Summarize the key info (${n}).`,
+      coreAbility: fallbackSpec.coreAbility,
+      method: fallbackSpec.method,
+      reasoning: 'Apply the method: combine the facts above into a concise summary, keeping exact prices and names.',
+      answer: `Key facts from your uploaded knowledge: ${items.join(', ').slice(0, 500)}`,
     });
+    n += 1;
   }
   return pairs.slice(0, 20);
 }
@@ -481,7 +881,7 @@ function buildFallbackPairs(
 ): QAPair[] {
   // If the user uploaded knowledge, ground demo Q&As in it.
   if (knowledgeText.trim()) {
-    const knowledgePairs = buildKnowledgeDemoPairs(knowledgeText, persona.persona_name);
+    const knowledgePairs = buildKnowledgeDemoPairs(knowledgeText, persona.persona_name, idea);
     const out: QAPair[] = [];
     for (const pair of knowledgePairs) {
       const key = pair.question.toLowerCase().trim();
@@ -607,14 +1007,14 @@ export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText
         ),
       ];
 
-  const enforced = filledSamples.slice(0, 20).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely'));
+  const enforced = filledSamples.slice(0, 20).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea));
   const gated = filterFishingPairs(enforced);
   let finalSamples = gated.kept;
   if (finalSamples.length < 20) {
     const extra = buildFallbackPairs(
       { persona_name: personaName, system_prompt: systemPrompt, personality_traits: personalityTraits, rules, topics, sample_qa: [] },
       input.language, 20 - finalSamples.length, new Set(finalSamples.map((p)=>p.question.toLowerCase().trim())), input.idea, knowledgeText,
-    ).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely'));
+    ).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea));
     finalSamples = [...finalSamples, ...extra].slice(0, 20);
   }
   return {
@@ -674,18 +1074,35 @@ export async function generatePersona(
   }
 
   try {
-    const persona = await callCoachJson<unknown>(
-      {
-        system: COACH_SYSTEM_PROMPT + jobBlock(job) + knowledgeBlock(knowledgeText),
-        prompt: buildPersonaPrompt(input) + jobBlock(job) + knowledgeBlock(knowledgeText),
-        temperature: 0.9,
-        maxTokens: 8192,
-        json: true,
-        timeoutMs: 45_000,
-      },
-      resolved,
-    );
-    return { value: normalizePersona(persona, input, knowledgeText), demoMode: false };
+    let lastPersona: Persona | null = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const strictRule =
+        attempt === 0
+          ? ''
+          : '\nSTRICT QUALITY GATE: every different coreAbility MUST have different method text. Do not reuse one generic method across different jobs. Regenerate the methods so they are specific to each job.';
+      const persona = await callCoachJson<unknown>(
+        {
+          system: COACH_SYSTEM_PROMPT + jobBlock(job) + knowledgeBlock(knowledgeText) + strictRule,
+          prompt: buildPersonaPrompt(input) + jobBlock(job) + knowledgeBlock(knowledgeText) + strictRule,
+          temperature: attempt === 0 ? 0.9 : 0.6,
+          maxTokens: 8192,
+          json: true,
+          timeoutMs: 45_000,
+        },
+        resolved,
+      );
+      const normalized = normalizePersona(persona, input, knowledgeText);
+      if (methodsAreDistinctAcrossJobs(normalized.sample_qa)) {
+        return { value: normalized, demoMode: false };
+      }
+      lastPersona = normalized;
+    }
+    if (lastPersona) {
+      throw new CoachGenerationError(
+        'The Coach reused the same method for different jobs. Generation failed, try again.',
+      );
+    }
+    throw new CoachGenerationError();
   } catch (error) {
     if (error instanceof CoachKeyError) throw error;
     if (error instanceof CoachGenerationError) throw error;
@@ -740,7 +1157,7 @@ export async function generateMorePairs(
         (parsed as Record<string, unknown>)?.sample_qa ??
         (parsed as Record<string, unknown>)?.qa);
     let pairs = dedupePairs(asQaList(list), new Set(existingQuestions.map((q) => q.toLowerCase().trim())));
-    pairs = pairs.map((p) => ensureFishingFields(p, (persona.topics && persona.topics[0]) || 'Handle this job precisely'));
+    pairs = pairs.map((p) => ensureFishingFields(p, (persona.topics && persona.topics[0]) || 'Handle this job precisely', persona.persona_name + ' ' + persona.topics.join(' ')));
     const gated = filterFishingPairs(pairs);
     pairs = gated.kept;
     if (pairs.length === 0) throw new CoachGenerationError();
@@ -767,7 +1184,7 @@ export async function chatAsTrainee(
     .join('\n\n');
 
   if (!resolved.apiKey) {
-    return { reply: fallbackChatReply(persona, lastUserMessage, history.length), demoMode: true };
+    return { reply: fallbackChatReply(persona, lastUserMessage, history.length, options?.knowledgeText), demoMode: true };
   }
 
   try {
@@ -793,7 +1210,7 @@ export async function chatAsTrainee(
     return { reply: text.trim(), demoMode: false };
   } catch (error) {
     if (error instanceof CoachKeyError) throw error;
-    return { reply: fallbackChatReply(persona, lastUserMessage, history.length), demoMode: true };
+    return { reply: fallbackChatReply(persona, lastUserMessage, history.length, options?.knowledgeText), demoMode: true };
   }
 }
 
@@ -815,16 +1232,20 @@ function detectLanguageFromPersona(persona: Persona): Language {
   return 'English Only';
 }
 
-function fallbackChatReply(persona: Persona, message: string, turnCount: number): string {
+function fallbackChatReply(persona: Persona, message: string, turnCount: number, knowledgeText = ''): string {
   const language = detectLanguageFromPersona(persona);
-  // Try to answer from the sample Q&As (demo preview grounded in samples).
+  // Execute the demo methods (totals/fractions) before falling back to sample text.
+  const demo = demoAnswer(message || '', persona.sample_qa || [], [knowledgeText, persona.system_prompt].filter(Boolean).join('\n'));
+  if (demo.kind === 'fraction' || demo.kind === 'total' || demo.kind === 'price') {
+    return `${demo.answer}`;
+  }
   const msg = (message || '').toLowerCase();
   const hit = (persona.sample_qa || []).find((qa) => {
     const q = qa.question.toLowerCase();
     return q.includes(msg.slice(0, 18)) || msg.split(/\s+/).filter((w) => w.length > 3).some((w) => q.includes(w));
   });
   if (hit) {
-    return `${hit.answer}`;
+    return `${demo.answer}`;
   }
   const topic = persona.topics[turnCount % Math.max(persona.topics.length, 1)] ?? 'this';
   if (language === 'Cantonese + English') {

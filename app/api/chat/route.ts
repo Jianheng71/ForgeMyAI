@@ -46,7 +46,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await chatAsTrainee(persona, messages, { userKey, provider, model, baseUrl });
+    const knowledgeText = typeof body.knowledgeText === 'string' ? body.knowledgeText.slice(0, 8000) : '';
+    const result = await chatAsTrainee(persona, messages, { userKey, provider, model, baseUrl, knowledgeText });
     return NextResponse.json({ reply: result.reply, demoMode: result.demoMode });
   } catch (caught) {
     if (caught instanceof CoachKeyError) {
