@@ -28,9 +28,20 @@ export interface Persona {
   sample_qa: QAPair[];
 }
 
+export interface PackVersionSnapshot {
+  version: number;
+  createdAt: string;
+  persona: Persona;
+  samples: QAPair[];
+  extraPairs: QAPair[];
+  note?: string;
+}
+
 export interface Pack {
   id: string;
   createdAt: string;
+  updatedAt?: string;
+  version?: number; // defaults to 1
   input: CreateInput;
   persona: Persona;
   /** The 20 editable showcase pairs. */
@@ -40,6 +51,11 @@ export interface Pack {
   targetCount: number;
   demoMode: boolean;
   notice?: string;
+  /** Optional user knowledge uploaded at creation/update. */
+  knowledgeText?: string;
+  /** Version history (old snapshots) for download/changelog. */
+  history?: PackVersionSnapshot[];
+  changelog?: string[];
 }
 
 export const TARGET_DATASET_SIZE = 500;

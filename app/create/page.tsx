@@ -43,6 +43,8 @@ export default function CreatePage() {
   const [personality, setPersonality] = useState<Personality>('Funny');
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [knowledgeText, setKnowledgeText] = useState('');
+  const [knowledgeName, setKnowledgeName] = useState<string | null>(null);
 
   useEffect(() => {
     // Shared links carry prompt + model + personality so opening one restores
@@ -103,6 +105,11 @@ export default function CreatePage() {
       const pack: Pack = {
         id: makePackId(),
         createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        version: 1,
+        changelog: ['v1: initial generation'],
+        history: [],
+        knowledgeText: knowledgeText.trim().slice(0, 8000) || '',
         input: { idea: idea.trim(), baseModel, language, personality },
         persona: data.persona,
         samples: Array.isArray(data.samples) ? data.samples.slice(0, 20) : data.persona.sample_qa,
@@ -144,6 +151,33 @@ export default function CreatePage() {
               isRequired
               description="Who is it, how does it talk, and what should it do? One or two sentences is plenty."
             />
+
+            <VStack gap={2} width="100%">
+              <Text type="label">Upload your knowledge (optional)</Text>
+              <Text color="secondary" type="supporting">
+                Add .txt/.md or paste text (menu, notes, rules). The Coach will use it for facts.
+              </Text>
+              <input
+                type="file"
+                accept=".txt,.md,text/plain,text/markdown"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const text = await file.text();
+                  setKnowledgeName(file.name);
+                  setKnowledgeText((prev) => (prev ? prev + '\n' + text : text).slice(0, 8000));
+                }}
+              />
+              <TextArea
+                label="Or paste knowledge text"
+                placeholder="Paste notes, menu, company rules, FAQ..."
+                value={knowledgeText}
+                onChange={(value) => setKnowledgeText(value.slice(0, 8000))}
+                rows={4}
+                maxLength={8000}
+                description={knowledgeText ? `Used ${knowledgeText.length} chars${knowledgeName ? ` (loaded ${knowledgeName})` : ''}` : 'Optional. Up to 8000 chars.'}
+              />
+            </VStack>
 
             <Selector
               label="Base Model"

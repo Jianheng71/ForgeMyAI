@@ -354,6 +354,15 @@ export default function ResultPage() {
         </Card>
       ) : null}
 
+      <HStack gap={2} width="100%" wrap="wrap">
+        {pack.knowledgeText && pack.knowledgeText.trim() ? (
+          <Badge variant="info" label={`Used your knowledge: ${pack.knowledgeText.trim().length} chars`} />
+        ) : (
+          <Badge variant="neutral" label="No knowledge uploaded" />
+        )}
+        <Badge variant="neutral" label={`Version v${pack.version ?? 1}`} />
+      </HStack>
+
       <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card padding={4} variant="muted">
           <VStack gap={1}>
@@ -428,7 +437,17 @@ export default function ResultPage() {
 
       <SampleTable pairs={pack.samples} onChange={updateSamples} />
 
-      <ChatPreview persona={pack.persona} />
+      <VStack gap={3} width="100%">
+        <HStack gap={2} hAlign="between" width="100%" wrap="wrap">
+          <Heading level={2}>Chat &amp; Test Your AI</Heading>
+          <HStack gap={2} wrap="wrap">
+            <Button label="Chat is good, Download ZIP" variant="primary" size="sm" onClick={handleDownload} isLoading={isDownloading} />
+            <Button label="Chat is bad, Fix Prompt" variant="secondary" size="sm" href={`/create?prompt=${encodeURIComponent(pack.input.idea)}&model=${encodeURIComponent(pack.input.baseModel)}&personality=${encodeURIComponent(pack.input.personality)}&language=${encodeURIComponent(pack.input.language)}`} />
+            <Button label="Update this AI" variant="secondary" size="sm" href={`/update?id=${encodeURIComponent(pack.id)}`} />
+          </HStack>
+        </HStack>
+        <ChatPreview persona={pack.persona} />
+      </VStack>
 
       <Divider />
 

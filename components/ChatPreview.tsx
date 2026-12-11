@@ -18,7 +18,7 @@ import {
 } from '@/lib/byok';
 import { Persona } from '@/lib/types';
 
-const MAX_USER_MESSAGES = 5;
+const MAX_USER_MESSAGES = 10;
 
 interface Message {
   role: 'user' | 'assistant';
@@ -85,7 +85,7 @@ export function ChatPreview({ persona }: { persona: Persona }) {
       <Banner
         status="error"
         title="PREVIEW - This is Coach pretending to be Trainee. Real trained model will sound different."
-        description="The Coach role-plays your Trainee so you can test the personality before training."
+        description="Demo Chat - Preview Only when no key is used. The Coach role-plays your Trainee so you can test the personality before training."
       />
 
       <Card padding={4} elevation="low">

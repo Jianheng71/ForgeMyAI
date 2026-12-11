@@ -88,6 +88,8 @@ export interface CoachOptions {
   model?: string;
   /** Base URL for the custom (OpenAI-compatible) provider. */
   baseUrl?: string;
+  /** Optional user knowledge to ground generation (truncated to 8000 chars). */
+  knowledgeText?: string;
 }
 
 interface ResolvedCoach {
@@ -364,7 +366,7 @@ function buildPersonaPrompt(input: CreateInput): string {
   ].join('\n');
 }
 
-export function fallbackPersona(input: CreateInput): Persona {
+export function fallbackPersona(input: CreateInput, knowledgeText = ''): Persona {
   const seed = personaSeed(input);
   const languageInstruction = languageLine(input.language);
   const topicLine = seed.topics.join(', ');
@@ -396,6 +398,7 @@ export function fallbackPersona(input: CreateInput): Persona {
       20,
       new Set(),
       input.idea,
+      knowledgeText,
     ),
   };
 }
@@ -408,13 +411,72 @@ function sample<T>(items: T[], index: number): T {
  * Demo Mode samples. These are hand-written (not template-swapped) so the
  * preview ZIP is honest and usable. Real training still needs a real provider key.
  */
+function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string): QAPair[] {
+  const raw = knowledgeText.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  // Extract "fact" lines (short meaningful lines)
+  const facts = raw.filter((l) => l.length >= 3 && l.length <= 140);
+  const chunks: string[] = [];
+  for (const line of facts) {
+    // split by commas/semicolons too for menu-like content
+    const parts = line.split(/[;,]/).map((p) => p.trim()).filter((p) => p.length >= 2);
+    for (const p of parts) chunks.push(p);
+  }
+  const items = (chunks.length > 0 ? chunks : facts).slice(0, 40);
+  const all = items.join(', ');
+  const pick = (i: number) => items[i % Math.max(items.length, 1)] || subjectFromKnowledge(knowledgeText);
+  const pairs: QAPair[] = [];
+  const templates = [
+    (it: string) => ({ question: `What can you tell me about ${it}?`, answer: `Based on the knowledge I was given: ${it}. ${personaName} here — I only answer from the info you uploaded, so if you need more detail, add it to the knowledge.` }),
+    (it: string) => ({ question: `Do you have ${it}?`, answer: `Yes — from the uploaded knowledge: ${it}. If you want exact options or prices, I can only confirm what is in that knowledge.` }),
+    (it: string) => ({ question: `How much is ${it}?`, answer: `From the uploaded knowledge: ${it}. I’m using the facts you provided, not guessing.` }),
+    (it: string) => ({ question: `Give me details about ${it}.`, answer: `Here is what the knowledge says: ${it}. If something is missing, upload more details and I’ll use them.` }),
+    (it: string) => ({ question: `A customer asks about ${it}. What should I say?`, answer: `You can say: "${it}." That answer comes directly from your uploaded knowledge, so it stays accurate.` }),
+    (it: string) => ({ question: `Is ${it} available?`, answer: `According to the uploaded knowledge: ${it}. I won’t invent availability beyond what the knowledge says.` }),
+    (it: string) => ({ question: `What should I know about ${it}?`, answer: `Key fact from your knowledge: ${it}. ${personaName} can answer follow-up questions based on the same uploaded info.` }),
+    (it: string) => ({ question: `Can you recommend something related to ${it}?`, answer: `From what I know: ${it}. I can only recommend items/facts that appear in your uploaded knowledge.` }),
+  ];
+  for (let i = 0; i < 40 && pairs.length < 20; i++) {
+    const it = pick(i);
+    const t = templates[i % templates.length](it);
+    if (pairs.some((p) => p.question === t.question)) continue;
+    pairs.push(t);
+  }
+  // pad with summary questions
+  while (pairs.length < 20) {
+    pairs.push({
+      question: `Summarize the key info (${pairs.length + 1}).`,
+      answer: `Key facts from your uploaded knowledge: ${all.slice(0, 500)}${all.length > 500 ? '...' : ''}`,
+    });
+  }
+  return pairs.slice(0, 20);
+}
+
+function subjectFromKnowledge(knowledgeText: string): string {
+  const first = knowledgeText.split(/\n/).map((s) => s.trim()).find(Boolean) || 'the uploaded info';
+  return first.slice(0, 60);
+}
+
 function buildFallbackPairs(
   persona: Persona,
   language: Language,
   count: number,
   seen: Set<string>,
   idea = '',
+  knowledgeText = '',
 ): QAPair[] {
+  // If the user uploaded knowledge, ground demo Q&As in it.
+  if (knowledgeText.trim()) {
+    const knowledgePairs = buildKnowledgeDemoPairs(knowledgeText, persona.persona_name);
+    const out: QAPair[] = [];
+    for (const pair of knowledgePairs) {
+      const key = pair.question.toLowerCase().trim();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(pair);
+      if (out.length >= count) return out;
+    }
+    return out.slice(0, count);
+  }
   // Use hand-written domain samples when available (English path).
   const domain = detectDemoDomain(idea || persona.persona_name);
   let source: QAPair[];
@@ -507,8 +569,8 @@ function buildChineseGenericPairs(idea: string, personaName: string, language: L
   ];
 }
 
-export function normalizePersona(raw: unknown, input: CreateInput): Persona {
-  const base = fallbackPersona(input);
+export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText = ''): Persona {
+  const base = fallbackPersona(input, knowledgeText);
   const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const personaName = asString(record.persona_name ?? record.personaName, base.persona_name);
   const systemPrompt = asString(record.system_prompt ?? record.systemPrompt, base.system_prompt);
@@ -526,6 +588,7 @@ export function normalizePersona(raw: unknown, input: CreateInput): Persona {
           20 - sampleQa.length,
           new Set(sampleQa.map((pair) => pair.question.toLowerCase().trim())),
           input.idea,
+          knowledgeText,
         ),
       ];
 
@@ -539,15 +602,28 @@ export function normalizePersona(raw: unknown, input: CreateInput): Persona {
   };
 }
 
+function knowledgeBlock(knowledgeText?: string): string {
+  const k = (knowledgeText || '').trim().slice(0, 8000);
+  if (!k) return '';
+  return [
+    '',
+    'USER KNOWLEDGE (use this as the source of facts):',
+    k,
+    '',
+    'Rules for knowledge: Use ONLY the user knowledge above for facts. Do NOT invent facts not present in it. Generate Q&As that teach this knowledge.',
+  ].join('\n');
+}
+
 export async function generatePersona(
   input: CreateInput,
   options?: CoachOptions,
 ): Promise<CoachOutput<Persona>> {
   const resolved = resolveCoach(options);
+  const knowledgeText = (options?.knowledgeText || '').trim().slice(0, 8000);
   if (!resolved.apiKey) {
     const label = providerLabel(resolved.provider);
     return {
-      value: fallbackPersona(input),
+      value: fallbackPersona(input, knowledgeText),
       demoMode: true,
       notice:
         resolved.provider === 'gemini'
@@ -559,8 +635,8 @@ export async function generatePersona(
   try {
     const persona = await callCoachJson<unknown>(
       {
-        system: COACH_SYSTEM_PROMPT,
-        prompt: buildPersonaPrompt(input),
+        system: COACH_SYSTEM_PROMPT + knowledgeBlock(knowledgeText),
+        prompt: buildPersonaPrompt(input) + knowledgeBlock(knowledgeText),
         temperature: 0.9,
         maxTokens: 8192,
         json: true,
@@ -568,12 +644,12 @@ export async function generatePersona(
       },
       resolved,
     );
-    return { value: normalizePersona(persona, input), demoMode: false };
+    return { value: normalizePersona(persona, input, knowledgeText), demoMode: false };
   } catch (error) {
     if (error instanceof CoachKeyError) throw error;
     if (error instanceof CoachGenerationError) throw error;
     return {
-      value: fallbackPersona(input),
+      value: fallbackPersona(input, knowledgeText),
       demoMode: true,
       notice: `Coach API unavailable (${(error as Error).message}). Using the built-in sample Coach instead.`,
     };
@@ -640,6 +716,11 @@ export async function chatAsTrainee(
   const lastUserMessage = [...history].reverse().find((m) => m.role === 'user')?.content ?? '';
   const resolved = resolveCoach(options);
 
+  const sampleContext = (persona.sample_qa || [])
+    .slice(0, 20)
+    .map((qa, i) => `Q${i + 1}: ${qa.question}\nA${i + 1}: ${qa.answer}`)
+    .join('\n\n');
+
   if (!resolved.apiKey) {
     return { reply: fallbackChatReply(persona, lastUserMessage, history.length), demoMode: true };
   }
@@ -651,7 +732,12 @@ export async function chatAsTrainee(
       .join('\n');
     const text = await callCoachText(
       {
-        system: `${persona.system_prompt}\n\nYou are role-playing as the Trainee AI in a chat preview. Stay fully in character, keep replies under 120 words, and never mention that you are a simulation or a language model.`,
+        system: [
+          persona.system_prompt,
+          '',
+          'You are role-playing as the Trainee AI in a chat preview. Stay fully in character, keep replies under 120 words, and never mention that you are a simulation or a language model.',
+          sampleContext ? '\nReference Q&As (style/knowledge):\n' + sampleContext : '',
+        ].join('\n'),
         prompt: transcript || lastUserMessage,
         temperature: 0.85,
         maxTokens: 500,
@@ -686,6 +772,15 @@ function detectLanguageFromPersona(persona: Persona): Language {
 
 function fallbackChatReply(persona: Persona, message: string, turnCount: number): string {
   const language = detectLanguageFromPersona(persona);
+  // Try to answer from the sample Q&As (demo preview grounded in samples).
+  const msg = (message || '').toLowerCase();
+  const hit = (persona.sample_qa || []).find((qa) => {
+    const q = qa.question.toLowerCase();
+    return q.includes(msg.slice(0, 18)) || msg.split(/\s+/).filter((w) => w.length > 3).some((w) => q.includes(w));
+  });
+  if (hit) {
+    return `${hit.answer}`;
+  }
   const topic = persona.topics[turnCount % Math.max(persona.topics.length, 1)] ?? 'this';
   if (language === 'Cantonese + English') {
     return `${persona.persona_name}：收到你講「${message || '你好'}」。我會用 ${persona.personality_traits[0] ?? 'friendly'} 嘅方式答你。先講重點：${topic} 要由細步開始。你想我示範一句俾你跟住講嗎？`;
@@ -693,5 +788,7 @@ function fallbackChatReply(persona: Persona, message: string, turnCount: number)
   if (isChineseLanguage(language)) {
     return `${persona.persona_name}：收到你说“${message || '你好'}”。我会用${persona.personality_traits[0] ?? '友好'}的方式回答你。先抓重点：${topic} 先从小一步开始。要我给你示范一句吗？`;
   }
-  return `${persona.persona_name} here. You said: "${message || 'hi'}". My ${persona.personality_traits[0]?.toLowerCase() ?? 'friendly'} take: start ${topic} with one small, real example. Want me to show you a line you can copy?`;
+  const sample = (persona.sample_qa || [])[turnCount % Math.max((persona.sample_qa || []).length, 1)];
+  if (sample) return `${persona.persona_name}: ${sample.answer}`;
+  return `${persona.persona_name} here. My ${persona.personality_traits[0]?.toLowerCase() ?? 'friendly'} take: start ${topic} with one small, real example. Want me to show you a line you can copy?`;
 }

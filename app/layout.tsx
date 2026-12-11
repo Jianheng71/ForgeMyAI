@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { Button } from '@astryxdesign/core/Button';
+import { Badge } from '@astryxdesign/core/Badge';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -22,10 +23,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <HStack gap={3} hAlign="between" vAlign="center" width="100%" paddingInline={4} paddingBlock={3} wrap="wrap">
               <HStack gap={2} vAlign="center">
                 <a href="/" style={{ textDecoration: 'none', color: 'inherit' }}>
-                  <Text weight="semibold">ForgeMyAI</Text>
+                  <HStack gap={1} vAlign="center">
+                    <Text weight="semibold">ForgeMyAI</Text>
+                    <Badge variant="info" label="v2" />
+                  </HStack>
                 </a>
                 <Button label="Gallery" variant="ghost" size="sm" href="/gallery" />
                 <Button label="Create" variant="ghost" size="sm" href="/create" />
+                <Button label="My AIs" variant="ghost" size="sm" href="/my-ais" />
               </HStack>
               <Button
                 label="Star on GitHub"
@@ -41,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </VStack>
             <HStack gap={2} hAlign="center" width="100%" paddingInline={4} paddingBlock={4} wrap="wrap">
               <Text type="supporting" color="secondary" justify="center">
-                Built with Astryx + Gemini Coach + Qwen Trainee
+                Built with Astryx + AI Coach + Qwen Trainee
               </Text>
             </HStack>
           </VStack>
