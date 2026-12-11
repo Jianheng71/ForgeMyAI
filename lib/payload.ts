@@ -20,7 +20,10 @@ function asQaPairs(value: unknown): QAPair[] {
     if (typeof record.question === 'string' && typeof record.answer === 'string') {
       const question = record.question.trim();
       const answer = record.answer.trim();
-      if (question && answer) pairs.push({ question, answer });
+      const coreAbility = typeof record.coreAbility === 'string' ? record.coreAbility.trim() : '';
+      const method = typeof record.method === 'string' ? record.method.trim() : '';
+      const reasoning = typeof record.reasoning === 'string' ? record.reasoning.trim() : '';
+      if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}) });
     }
   }
   return pairs;

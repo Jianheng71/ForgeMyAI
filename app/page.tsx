@@ -41,6 +41,15 @@ export default function LandingPage() {
         <DownloadCounter />
       </VStack>
 
+      <Card padding={5} variant="muted">
+        <VStack gap={2} hAlign="center">
+          <Heading level={3} justify="center">Teach how to fish, not give a fish.</Heading>
+          <Text color="secondary" justify="center" style={{ maxWidth: 820 }}>
+            Give a man a fish, feed him for a day. Teach him how to fish, feed him for a lifetime. ForgeMyAI teaches your local AI HOW TO FISH, not just gives it answers.
+          </Text>
+        </VStack>
+      </Card>
+
       <VStack gap={4} width="100%">
         <Heading level={2} justify="center">Three pillars</Heading>
         <div className="grid w-full gap-4 md:grid-cols-3">

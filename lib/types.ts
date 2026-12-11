@@ -23,6 +23,17 @@ export interface CreateInput {
 export interface QAPair {
   question: string;
   answer: string;
+  /** Core ability this Q&A trains (e.g. "Calculate total"). */
+  coreAbility?: string;
+  /** Fishing method: steps the bot should follow for any question like this. */
+  method?: string;
+  /** Apply the method to this specific question. */
+  reasoning?: string;
+}
+
+export interface MethodCard {
+  coreAbility: string;
+  method: string;
 }
 
 export interface Persona {

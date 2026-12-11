@@ -4,6 +4,8 @@
 
 ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Worried about high subscription fees for Grok or other bots? This tackles that problem.
 
+> Give a man a fish, feed him for a day. Teach him how to fish, feed him for a lifetime. ForgeMyAI teaches your local AI HOW TO FISH, not just gives it answers.
+
 > **Honest note:** 1-epoch proof on M4: style shifts, Cantonese still imperfect. Full 3-epoch Colab run = better quality. See [TRAINING-TEST.md](./TRAINING-TEST.md) for BEFORE/AFTER.
 
 ## 3 pillars

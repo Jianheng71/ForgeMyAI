@@ -382,6 +382,15 @@ export default function ResultPage() {
         <Badge variant="neutral" label={`Version v${pack.version ?? 1}`} />
       </HStack>
 
+      <Card padding={4} variant="muted">
+        <VStack gap={1}>
+          <Text weight="semibold">Fishing, not just fish</Text>
+          <Text color="secondary" type="supporting">
+            Fishing Methods: {new Set([...pack.samples, ...pack.extraPairs].map((p) => ((p as any).method || '').trim().toLowerCase().slice(0, 80)).filter(Boolean)).size} | Q&As: {totalPairs} | All Q&As teach method, not just answer
+          </Text>
+        </VStack>
+      </Card>
+
       <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card padding={4} variant="muted">
           <VStack gap={1}>

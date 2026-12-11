@@ -52,12 +52,19 @@ function buildBotAppHtml(payload: PackPayload): string {
   const mins = payload.input.minsPerTask || 0;
   const hrs = ((times * mins * 7) / 60).toFixed(1);
   const samples = [...(payload.samples || []), ...(payload.extraPairs || [])].slice(0, 60);
-  const tasks = samples.slice(0, 3).map((p, i) => ({ label: p.question.length > 42 ? p.question.slice(0, 42) + '…' : p.question, q: p.question, a: p.answer, i }));
+  const tasks = samples.slice(0, 3).map((p, i) => ({ label: p.question.length > 42 ? p.question.slice(0, 42) + '…' : p.question, q: p.question, a: p.answer, method: p.method || '', coreAbility: p.coreAbility || '', i }));
   while (tasks.length < 3) {
     const fallback = ['Do the main task','Handle a common question','Give the standard answer'][tasks.length];
-    tasks.push({ label: fallback, q: fallback, a: `I am ${name}. ${fallback} based on my training.`, i: tasks.length });
+    tasks.push({ label: fallback, q: fallback, a: `I am ${name}. ${fallback} based on my training.`, method: 'FISHING METHOD: Step 1: Identify the request. Step 2: Look up the exact fact/rule. Step 3: Apply it to this case. Step 4: Give the precise answer.', coreAbility: 'Handle this job precisely', i: tasks.length });
   }
-  const data = JSON.stringify({ name, job, hrs, times, mins, system: payload.persona.system_prompt, samples, tasks }).replace(/<\//g,'<\\/');
+  const methodCards = [];
+  const seen = new Set();
+  for (const p of samples) {
+    const m = (p.method || '').trim();
+    const k = m.toLowerCase().slice(0, 80);
+    if (m && !seen.has(k)) { seen.add(k); methodCards.push({ coreAbility: p.coreAbility || 'Core ability', method: m }); }
+  }
+  const data = JSON.stringify({ name, job, hrs, times, mins, system: payload.persona.system_prompt, samples, tasks, methodCards }).replace(/</g,'\\u003c');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -99,6 +106,8 @@ function buildBotAppHtml(payload: PackPayload): string {
     <div class="row" style="margin-bottom:14px">
       <button id="tabChat" class="primary" onclick="showMode('chat')">Chat Mode</button>
       <button id="tabJob" onclick="showMode('job')">Do My Job Mode</button>
+      <button id="tabMethod" onclick="showMode('method')">Method Cards</button>
+      <button id="toggleMethod" onclick="toggleMethod()">Show Method: ON</button>
     </div>
 
     <div id="chatMode">
@@ -115,8 +124,15 @@ function buildBotAppHtml(payload: PackPayload): string {
       <h2>Do My Job Mode</h2>
       <div class="muted" style="margin-bottom:12px">Click a repeatable task. The bot does it instantly.</div>
       <div class="row" id="taskButtons"></div>
+      <div id="jobMethod" class="answer hidden" style="background:#eef7ff;border-color:#d6e8ff"></div>
       <div id="jobAnswer" class="answer hidden"></div>
       <div style="margin-top:10px"><button id="copyBtn" class="hidden" onclick="copyAnswer()">Copy answer</button></div>
+    </div>
+
+    <div id="methodMode" class="hidden">
+      <h2>Fishing Method Cards</h2>
+      <div class="muted" style="margin-bottom:12px">This bot learned reusable fishing methods (not just memorized answers).</div>
+      <div id="methodCards"></div>
     </div>
   </div>
 
@@ -128,44 +144,65 @@ function buildBotAppHtml(payload: PackPayload): string {
 </div>
 <script>
 const DATA = ${data};
+let showMethod = true;
+function toggleMethod(){ showMethod=!showMethod; document.getElementById('toggleMethod').textContent = 'Show Method: ' + (showMethod?'ON':'OFF'); renderMethodCards(); }
 function showMode(m){
   document.getElementById('chatMode').classList.toggle('hidden', m!=='chat');
   document.getElementById('jobMode').classList.toggle('hidden', m!=='job');
+  document.getElementById('methodMode').classList.toggle('hidden', m!=='method');
   document.getElementById('tabChat').className = m==='chat'?'primary':'';
   document.getElementById('tabJob').className = m==='job'?'primary':'';
+  document.getElementById('tabMethod').className = m==='method'?'primary':'';
 }
-function addMsg(text, who){
-  const d=document.createElement('div'); d.className='msg '+who; d.textContent=text;
+function addMsg(text, who, method){
+  const d=document.createElement('div'); d.className='msg '+who;
+  if(who==='bot' && showMethod && method){
+    const m=document.createElement('div'); m.style.fontSize='12px'; m.style.marginBottom='6px'; m.style.opacity='0.85'; m.textContent='Method: ' + method; d.appendChild(m);
+  }
+  const t=document.createElement('div'); t.textContent=text; d.appendChild(t);
   const c=document.getElementById('chat'); c.appendChild(d); c.scrollTop=c.scrollHeight;
 }
 function findAnswer(text){
   const t=text.toLowerCase();
   let best=null, score=0;
   for(const qa of DATA.samples){
-    const q=qa.question.toLowerCase();
+    const q=(qa.question||'').toLowerCase();
     let s=0; for(const w of t.split(/\s+/).filter(x=>x.length>2)){ if(q.includes(w)) s++; }
     if(t && q.includes(t.slice(0,20))) s+=2;
     if(s>score){score=s; best=qa;}
   }
-  if(best && score>0) return best.answer;
-  return DATA.samples[0] ? DATA.samples[0].answer : ("I'm "+DATA.name+". I handle: "+DATA.job);
+  if(best && score>0) return {answer: best.answer, method: best.method || ''};
+  const fb = DATA.samples[0] || {answer: "I'm "+DATA.name+". I handle: "+DATA.job, method:''};
+  return {answer: fb.answer, method: fb.method || ''};
 }
 function send(){
   const inp=document.getElementById('msg'); const text=inp.value.trim(); if(!text) return;
   inp.value=''; addMsg(text,'me');
-  setTimeout(()=>addMsg(findAnswer(text),'bot'), 200);
+  setTimeout(()=>{ const r=findAnswer(text); addMsg(r.answer,'bot', r.method); }, 200);
 }
 function renderTasks(){
   const wrap=document.getElementById('taskButtons');
+  wrap.innerHTML='';
   DATA.tasks.forEach((t,idx)=>{
     const b=document.createElement('button'); b.className='big'; b.textContent=t.label;
-    b.onclick=()=>{ const ans=document.getElementById('jobAnswer'); ans.classList.remove('hidden'); ans.textContent=t.a; document.getElementById('copyBtn').classList.remove('hidden'); window._lastAnswer=t.a; };
+    b.onclick=()=>{
+      const ans=document.getElementById('jobAnswer'); ans.classList.remove('hidden'); ans.textContent=t.a;
+      const m=document.getElementById('jobMethod');
+      if(showMethod && t.method){ m.classList.remove('hidden'); m.textContent='Method: ' + t.method; } else { m.classList.add('hidden'); m.textContent=''; }
+      document.getElementById('copyBtn').classList.remove('hidden'); window._lastAnswer=t.a;
+    };
     wrap.appendChild(b);
   });
 }
+function renderMethodCards(){
+  const wrap=document.getElementById('methodCards');
+  const cards = (DATA.methodCards && DATA.methodCards.length ? DATA.methodCards : DATA.tasks.map(t=>({coreAbility:t.coreAbility||'Core ability', method:t.method||''})).filter(x=>x.method));
+  wrap.innerHTML = '<div class="muted" style="margin-bottom:10px">This bot learned ' + cards.length + ' fishing method' + (cards.length===1?'':'s') + ':</div>' +
+    cards.map((c,i)=>'<div class="answer" style="margin-top:8px"><strong>'+(i+1)+'. '+(c.coreAbility||'Core ability')+'</strong><div style="margin-top:6px" class="muted">'+c.method+'</div></div>').join('');
+}
 function copyAnswer(){ navigator.clipboard.writeText(window._lastAnswer||''); const b=document.getElementById('copyBtn'); b.textContent='Copied!'; setTimeout(()=>b.textContent='Copy answer',1200); }
 addMsg("Hi. I'm "+DATA.name+". Tell me what you need and I'll do this job: "+DATA.job+".", 'bot');
-renderTasks();
+renderTasks(); renderMethodCards();
 </script>
 </body>
 </html>`;

@@ -5,6 +5,7 @@ import {
   QAPair,
   TARGET_DATASET_SIZE,
 } from './types';
+import { filterFishingPairs } from './quality-gate';
 import {
   callCoachProvider,
   defaultModelFor,
@@ -22,7 +23,7 @@ import { detectDemoDomain, DEMO_SAMPLES, buildGenericDemoPairs } from './demo-sa
  * the user downloads.
  */
 export const COACH_SYSTEM_PROMPT =
-  'You are the Coach, an expert AI trainer. User wants to create their own custom AI. Your job is to turn their 1-sentence idea into a complete training plan. You must output VALID JSON only, no markdown, no extra text. JSON format: { persona_name, system_prompt, personality_traits: [], rules: [], topics: [], sample_qa: [{question, answer}] } The sample_qa must be 20 high-quality pairs in the user\'s requested style and language. Answers must sound like the persona, not like a generic assistant. Be specific, funny, and in character.';
+  'You are the Coach, an expert AI trainer. User wants to create their own custom AI. Your job is to turn their 1-sentence idea into a complete training plan. You must output VALID JSON only, no markdown, no extra text. JSON format: { persona_name, system_prompt, personality_traits: [], rules: [], topics: [], sample_qa: [{question, coreAbility, method, reasoning, answer}] } The sample_qa must be 20 high-quality pairs in the user\'s requested style and language. Teach HOW TO FISH, not just give a fish. Do NOT just give answer. Teach METHOD first, then apply method to question. Each Q&A must include: coreAbility (name), method (FISHING METHOD: 3-4 steps the bot must follow for ANY question like this, reusable when numbers/names change), reasoning (apply method to THIS question with concrete values), answer (precise final answer). For each core ability, generate Q&As that use the same method with different values. Be specific and in character.';
 
 export interface CoachOutput<T> {
   value: T;
@@ -249,9 +250,20 @@ function asQaList(value: unknown): QAPair[] {
     const record = item as Record<string, unknown>;
     const question = asString(record.question ?? record.q ?? record.prompt);
     const answer = asString(record.answer ?? record.a ?? record.response);
-    if (question && answer) pairs.push({ question, answer });
+    const coreAbility = asString(record.coreAbility ?? record.core_ability ?? '');
+    const method = asString(record.method ?? '');
+    const reasoning = asString(record.reasoning ?? '');
+    if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}) });
   }
   return pairs;
+}
+
+function ensureFishingFields(pair: QAPair, fallbackAbility = 'Handle this job precisely'): QAPair {
+  if (pair.method && pair.method.trim().length > 20) return pair;
+  const method = `FISHING METHOD: Step 1: Identify what the user is asking for. Step 2: Look up the exact fact/rule from the knowledge or job context. Step 3: Apply the rule to the specific details in the question. Step 4: Give the precise final answer with a short breakdown.`;
+  const reasoning = pair.reasoning?.trim() || `Apply method: identify the request "${pair.question.slice(0, 60)}", use the relevant fact/rule, then give the precise answer.`;
+  const coreAbility = pair.coreAbility?.trim() || fallbackAbility;
+  return { ...pair, coreAbility, method, reasoning };
 }
 
 function dedupePairs(pairs: QAPair[], seen = new Set<string>()): QAPair[] {
@@ -260,7 +272,7 @@ function dedupePairs(pairs: QAPair[], seen = new Set<string>()): QAPair[] {
     const key = pair.question.toLowerCase().trim();
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    unique.push(pair);
+    unique.push(ensureFishingFields(pair));
   }
   return unique;
 }
@@ -427,15 +439,16 @@ function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string): QA
   const all = items.join(', ');
   const pick = (i: number) => items[i % Math.max(items.length, 1)] || subjectFromKnowledge(knowledgeText);
   const pairs: QAPair[] = [];
+  const method = `FISHING METHOD (use for any question like this): Step 1: Find the matching fact in the uploaded knowledge. Step 2: Extract the exact name/price/rule from that fact. Step 3: If the user asks for a total, add the numbers step by step. Step 4: Give the precise answer with the breakdown and only facts from knowledge.`;
   const templates = [
-    (it: string) => ({ question: `What can you tell me about ${it}?`, answer: `Based on the knowledge I was given: ${it}. ${personaName} here — I only answer from the info you uploaded, so if you need more detail, add it to the knowledge.` }),
-    (it: string) => ({ question: `Do you have ${it}?`, answer: `Yes — from the uploaded knowledge: ${it}. If you want exact options or prices, I can only confirm what is in that knowledge.` }),
-    (it: string) => ({ question: `How much is ${it}?`, answer: `From the uploaded knowledge: ${it}. I’m using the facts you provided, not guessing.` }),
-    (it: string) => ({ question: `Give me details about ${it}.`, answer: `Here is what the knowledge says: ${it}. If something is missing, upload more details and I’ll use them.` }),
-    (it: string) => ({ question: `A customer asks about ${it}. What should I say?`, answer: `You can say: "${it}." That answer comes directly from your uploaded knowledge, so it stays accurate.` }),
-    (it: string) => ({ question: `Is ${it} available?`, answer: `According to the uploaded knowledge: ${it}. I won’t invent availability beyond what the knowledge says.` }),
-    (it: string) => ({ question: `What should I know about ${it}?`, answer: `Key fact from your knowledge: ${it}. ${personaName} can answer follow-up questions based on the same uploaded info.` }),
-    (it: string) => ({ question: `Can you recommend something related to ${it}?`, answer: `From what I know: ${it}. I can only recommend items/facts that appear in your uploaded knowledge.` }),
+    (it: string) => ({ question: `What can you tell me about ${it}?`, coreAbility: 'Recall exact knowledge fact', method, reasoning: `Apply method: look up "${it}" in knowledge. Found exact fact. No calculation needed. Report the fact precisely.`, answer: `Based on the knowledge I was given: ${it}. ${personaName} here — I only answer from the info you uploaded, so if you need more detail, add it to the knowledge.` }),
+    (it: string) => ({ question: `Do you have ${it}?`, coreAbility: 'Check availability from knowledge', method, reasoning: `Apply method: search knowledge for "${it}". Fact exists in knowledge, so answer yes and cite the exact fact.`, answer: `Yes — from the uploaded knowledge: ${it}. If you want exact options or prices, I can only confirm what is in that knowledge.` }),
+    (it: string) => ({ question: `How much is ${it}?`, coreAbility: 'Recall exact price', method, reasoning: `Apply method: find "${it}" in knowledge. Extract the price/value stated. No guessing.`, answer: `From the uploaded knowledge: ${it}. I’m using the facts you provided, not guessing.` }),
+    (it: string) => ({ question: `Give me details about ${it}.`, coreAbility: 'Explain knowledge fact', method, reasoning: `Apply method: locate "${it}" in knowledge. Return the exact details present; do not add missing facts.`, answer: `Here is what the knowledge says: ${it}. If something is missing, upload more details and I’ll use them.` }),
+    (it: string) => ({ question: `A customer asks about ${it}. What should I say?`, coreAbility: 'Answer customer with exact fact', method, reasoning: `Apply method: identify the asked item "${it}". Use the exact knowledge fact as the reply script.`, answer: `You can say: "${it}." That answer comes directly from your uploaded knowledge, so it stays accurate.` }),
+    (it: string) => ({ question: `Is ${it} available?`, coreAbility: 'Check availability from knowledge', method, reasoning: `Apply method: check knowledge for "${it}". Present = confirm with fact; absent = say not in knowledge.`, answer: `According to the uploaded knowledge: ${it}. I won’t invent availability beyond what the knowledge says.` }),
+    (it: string) => ({ question: `What should I know about ${it}?`, coreAbility: 'Recall exact knowledge fact', method, reasoning: `Apply method: retrieve "${it}" fact and state the key value/rule precisely.`, answer: `Key fact from your knowledge: ${it}. ${personaName} can answer follow-up questions based on the same uploaded info.` }),
+    (it: string) => ({ question: `Can you recommend something related to ${it}?`, coreAbility: 'Recommend from knowledge only', method, reasoning: `Apply method: find related items in knowledge near "${it}". Recommend only items present in knowledge.`, answer: `From what I know: ${it}. I can only recommend items/facts that appear in your uploaded knowledge.` }),
   ];
   for (let i = 0; i < 40 && pairs.length < 20; i++) {
     const it = pick(i);
@@ -594,13 +607,23 @@ export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText
         ),
       ];
 
+  const enforced = filledSamples.slice(0, 20).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely'));
+  const gated = filterFishingPairs(enforced);
+  let finalSamples = gated.kept;
+  if (finalSamples.length < 20) {
+    const extra = buildFallbackPairs(
+      { persona_name: personaName, system_prompt: systemPrompt, personality_traits: personalityTraits, rules, topics, sample_qa: [] },
+      input.language, 20 - finalSamples.length, new Set(finalSamples.map((p)=>p.question.toLowerCase().trim())), input.idea, knowledgeText,
+    ).map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely'));
+    finalSamples = [...finalSamples, ...extra].slice(0, 20);
+  }
   return {
     persona_name: personaName,
     system_prompt: systemPrompt,
     personality_traits: personalityTraits,
     rules,
     topics,
-    sample_qa: filledSamples.slice(0, 20),
+    sample_qa: finalSamples.slice(0, 20),
   };
 }
 
@@ -694,6 +717,7 @@ export async function generateMorePairs(
     `Topics: ${persona.topics.join(', ')}`,
     avoid ? `Questions already covered (do not repeat):\n${avoid}` : '',
     `Generate ${count} more Q&A pairs for this persona, different topics, same style. Output JSON array only.`,
+    `Each item must include: question, coreAbility, method (FISHING METHOD with 3-4 reusable steps), reasoning (apply method to this question), answer (precise final answer). Teach HOW TO FISH, not just give a fish.`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -715,7 +739,10 @@ export async function generateMorePairs(
       : ((parsed as Record<string, unknown>)?.pairs ??
         (parsed as Record<string, unknown>)?.sample_qa ??
         (parsed as Record<string, unknown>)?.qa);
-    const pairs = dedupePairs(asQaList(list), new Set(existingQuestions.map((q) => q.toLowerCase().trim())));
+    let pairs = dedupePairs(asQaList(list), new Set(existingQuestions.map((q) => q.toLowerCase().trim())));
+    pairs = pairs.map((p) => ensureFishingFields(p, (persona.topics && persona.topics[0]) || 'Handle this job precisely'));
+    const gated = filterFishingPairs(pairs);
+    pairs = gated.kept;
     if (pairs.length === 0) throw new CoachGenerationError();
     return { value: pairs.slice(0, count), demoMode: false };
   } catch (error) {

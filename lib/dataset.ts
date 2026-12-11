@@ -12,7 +12,13 @@ export function dedupePairs(pairs: QAPair[]): QAPair[] {
     const key = normalizeQuestion(pair.question);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    result.push({ question: pair.question.trim(), answer: pair.answer.trim() });
+    result.push({
+      question: pair.question.trim(),
+      answer: pair.answer.trim(),
+      ...(pair.coreAbility ? { coreAbility: pair.coreAbility.trim() } : {}),
+      ...(pair.method ? { method: pair.method.trim() } : {}),
+      ...(pair.reasoning ? { reasoning: pair.reasoning.trim() } : {}),
+    });
   }
   return result;
 }
@@ -46,6 +52,9 @@ export function finalizePairs(
     pairs.push({
       question: `${source.question} (practice variation ${variation})`,
       answer: source.answer,
+      ...(source.coreAbility ? { coreAbility: source.coreAbility } : {}),
+      ...(source.method ? { method: source.method } : {}),
+      ...(source.reasoning ? { reasoning: source.reasoning } : {}),
     });
     variation += 1;
   }
@@ -58,15 +67,21 @@ export function toDatasetJsonl(pairs: QAPair[], systemPrompt: string): string {
   if (pairs.length === 0) return '';
   return (
     pairs
-      .map((pair) =>
-        JSON.stringify({
+      .map((pair) => {
+        const method = (pair.method || '').trim();
+        const reasoning = (pair.reasoning || '').trim();
+        const answer = pair.answer.trim();
+        const assistant = method
+          ? `Method: ${method}\nReasoning: ${reasoning || 'Apply the method to this question.'}\nAnswer: ${answer}`
+          : answer;
+        return JSON.stringify({
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: pair.question },
-            { role: 'assistant', content: pair.answer },
+            { role: 'assistant', content: assistant },
           ],
-        }),
-      )
+        });
+      })
       .join('\n') + '\n'
   );
 }
