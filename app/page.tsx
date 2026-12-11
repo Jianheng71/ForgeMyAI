@@ -9,69 +9,47 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { DownloadCounter } from '@/components/DownloadCounter';
 
-const steps = [
-  { number: '1', title: 'Pick the redundant job', body: 'Choose a template: customer questions, student questions, captions, reports, coaching — or your own.' },
-  { number: '2', title: 'Paste the boring stuff you repeat', body: 'Menu, FAQs, notes, templates. The Coach turns it into a worker bot that does the job.' },
-  { number: '3', title: 'Download your Bot App', body: 'Get a local app that does the job on your computer. Train the full model in Colab when ready.' },
+const pillars = [
+  { number: '1', title: 'ONE LOCAL AI', body: 'Lives on your computer, not on our cloud. Double-click, works offline.' },
+  { number: '2', title: 'ONE JOB', body: 'Does one redundant job only. Shop Bot only answers shop. Tutor Bot only tutors. Specialist, not generalist.' },
+  { number: '3', title: 'PRECISELY', body: 'Knows your price, your style, your rules. Not approximate. Exact. Trained on your knowledge, checked by Critic, remembers via Memory Vault.' },
 ];
 
 const jobs = [
-  { title: 'Shop Bot', emoji: '🧋', job: 'Answering customer questions', prompt: 'Answer my bubble tea shop questions: price, menu, delivery, opening hours, and ingredients.' },
-  { title: 'Tutor Bot', emoji: '📚', job: 'Answering student questions', prompt: "Answer my students' DSE math questions with clear step-by-step explanations." },
-  { title: 'Creator Bot', emoji: '✍️', job: 'Writing captions and emails', prompt: 'Write IG captions for my cafe in my style. Keep them short, warm, and on-brand.' },
+  'Answer shop questions',
+  'Answer student questions',
+  'Write captions',
+  'Summarize reports',
+  'Coach gym form',
 ];
 
 export default function LandingPage() {
   return (
     <VStack gap={10} paddingBlock={8} paddingInline={4} maxWidth={1120} width="100%" style={{ margin: '0 auto' }}>
       <VStack gap={5} hAlign="center" paddingBlock={8} width="100%">
-        <Badge variant="purple" label="A worker bot, not another chatbot" />
+        <Badge variant="purple" label="Specialist, not generalist" />
         <Heading level={1} type="display-1" justify="center" textWrap="balance">
-          Replace Your Redundant Work With Your Own Local Bot App.
+          One Local AI. One Job. Precisely.
         </Heading>
-        <Text type="large" color="secondary" justify="center" textWrap="balance">
-          Every bot does ONE boring job for you. On your computer. Offline. Yours forever.
-        </Text>
-        <Text justify="center" textWrap="balance" style={{ maxWidth: 760 }}>
-          Tell it the job you repeat — answering the same customer questions, writing the same captions, summarizing the same reports.
-          ForgeMyAI builds a bot app that does it for you. No code. No cloud rent.
+        <Text type="large" color="secondary" justify="center" textWrap="balance" style={{ maxWidth: 820 }}>
+          ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Buy once, own forever.
         </Text>
         <HStack gap={2} wrap="wrap">
-          <Button label="Replace My Redundant Work" variant="primary" size="lg" href="/create" />
+          <Button label="Build My One-Job Bot" variant="primary" size="lg" href="/create" />
           <Button label="Browse Gallery" variant="secondary" size="lg" href="/gallery" />
         </HStack>
         <DownloadCounter />
       </VStack>
 
       <VStack gap={4} width="100%">
-        <Heading level={2} justify="center">Grok does it on their cloud. You own it on your computer.</Heading>
-        <div className="grid w-full gap-4 md:grid-cols-2">
-          <Card padding={5} variant="muted">
-            <VStack gap={2}>
-              <Badge variant="neutral" label="Grok.com" />
-              <Heading level={3}>Replaces redundant work on their cloud</Heading>
-              <Text color="secondary">Rent it. Needs internet. Lives on their servers. They own the platform.</Text>
-            </VStack>
-          </Card>
-          <Card padding={5} elevation="low">
-            <VStack gap={2}>
-              <Badge variant="success" label="ForgeMyAI" />
-              <Heading level={3}>Replaces redundant work on your computer</Heading>
-              <Text color="secondary">Own it. Works offline. Independent bot app. Your data, your model, your rules.</Text>
-            </VStack>
-          </Card>
-        </div>
-      </VStack>
-
-      <VStack gap={4} width="100%" id="how-it-works">
-        <Heading level={2} justify="center">Three steps. One boring job gone.</Heading>
+        <Heading level={2} justify="center">Three pillars</Heading>
         <div className="grid w-full gap-4 md:grid-cols-3">
-          {steps.map((step) => (
-            <Card key={step.number} padding={5} elevation="low">
+          {pillars.map((p) => (
+            <Card key={p.number} padding={5} elevation="low">
               <VStack gap={2}>
-                <Badge variant="info" label={`Step ${step.number}`} />
-                <Heading level={3}>{step.title}</Heading>
-                <Text color="secondary">{step.body}</Text>
+                <Badge variant="info" label={`Pillar ${p.number}`} />
+                <Heading level={3}>{p.title}</Heading>
+                <Text color="secondary">{p.body}</Text>
               </VStack>
             </Card>
           ))}
@@ -79,28 +57,48 @@ export default function LandingPage() {
       </VStack>
 
       <VStack gap={4} width="100%">
-        <Heading level={2} justify="center">What redundant work can it replace?</Heading>
-        <div className="grid w-full gap-4 md:grid-cols-3">
-          {jobs.map((example) => (
-            <Card key={example.title} padding={5} variant="muted">
-              <VStack gap={3}>
-                <Text size="3xl">{example.emoji}</Text>
-                <Heading level={3}>{example.title}</Heading>
-                <Text color="secondary">Replaces: {example.job}</Text>
-                <Text color="secondary">&ldquo;{example.prompt}&rdquo;</Text>
-                <Button label="Try this job" variant="ghost" href={`/create?prompt=${encodeURIComponent(example.prompt)}&job=${encodeURIComponent(example.job)}`} />
-              </VStack>
-            </Card>
-          ))}
+        <Heading level={2} justify="center">Big cloud AI vs your one-job local AI</Heading>
+        <div className="grid w-full gap-4 md:grid-cols-2">
+          <Card padding={5} variant="muted">
+            <VStack gap={2}>
+              <Badge variant="neutral" label="Grok / Gemini" />
+              <Heading level={3}>One big AI, does everything approximately</Heading>
+              <Text color="secondary">Cloud. $20/month rent. Forgets you.</Text>
+            </VStack>
+          </Card>
+          <Card padding={5} elevation="low">
+            <VStack gap={2}>
+              <Badge variant="success" label="ForgeMyAI" />
+              <Heading level={3}>One small local AI, does one job precisely</Heading>
+              <Text color="secondary">Local. $9 once own forever. Remembers you.</Text>
+            </VStack>
+          </Card>
         </div>
+      </VStack>
+
+      <VStack gap={4} width="100%">
+        <Heading level={2} justify="center">What is ONE job?</Heading>
+        <Card padding={5} variant="muted">
+          <VStack gap={3}>
+            <Text color="secondary">Examples: Answer shop questions, Answer student questions, Write captions, Summarize reports, Coach gym form. Pick ONE.</Text>
+            <HStack gap={2} wrap="wrap">
+              {jobs.map((j) => (
+                <Badge key={j} variant="neutral" label={j} />
+              ))}
+            </HStack>
+            <HStack gap={2}>
+              <Button label="Pick my one job" variant="primary" href="/create" />
+            </HStack>
+          </VStack>
+        </Card>
       </VStack>
 
       <Divider />
 
       <VStack gap={3} hAlign="center" paddingBlock={6}>
-        <Heading level={2} justify="center">Your bot. Your computer. Your rules.</Heading>
-        <Text color="secondary" justify="center">No login, no subscription, no cloud lock-in. Just a job you never want to repeat again.</Text>
-        <Button label="Replace My Redundant Work" variant="primary" size="lg" href="/create" />
+        <Heading level={2} justify="center">One Local AI. One Job. Precisely.</Heading>
+        <Text color="secondary" justify="center">Buy once, own forever. No login. No cloud lock-in.</Text>
+        <Button label="Build My One-Job Bot" variant="primary" size="lg" href="/create" />
       </VStack>
 
       <Divider />

@@ -195,10 +195,10 @@ export default function CreatePage() {
     <VStack gap={6} paddingBlock={8} paddingInline={4} maxWidth={1120} width="100%" style={{ margin: '0 auto' }}>
       <VStack gap={2} hAlign="center">
         <Heading level={1} type="display-2" justify="center">
-          Replace your redundant work
+          What ONE job should your local AI do precisely?
         </Heading>
         <Text color="secondary" justify="center">
-          Pick a job template, paste the boring text you repeat, and get a bot app that does it for you.
+          Pick ONE job. Precise beats general. Example: &quot;Answer my bubble tea shop questions precisely: price $30, menu, delivery&quot;
         </Text>
       </VStack>
 

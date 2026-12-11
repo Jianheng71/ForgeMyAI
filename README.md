@@ -1,24 +1,29 @@
 # ForgeMyAI
 
-**Replace Your Redundant Work With Your Own Local Bot App.** Every bot does ONE boring job for you. On your computer. Offline. Yours forever.
+**One Local AI. One Job. Precisely.**
 
-> Grok replaces redundant work on their cloud. ForgeMyAI replaces redundant work on your computer, with a bot app you own.
+ForgeMyAI makes one independent local bot app that does ONE redundant job precisely for you. On your computer. Offline. Buy once, own forever.
 
 > **Honest note:** 1-epoch proof on M4: style shifts, Cantonese still imperfect. Full 3-epoch Colab run = better quality. See [TRAINING-TEST.md](./TRAINING-TEST.md) for BEFORE/AFTER.
 
-Describe the redundant work you want to replace - e.g. answering bubble tea shop questions, writing cafe IG captions, summarizing meeting notes, coaching gym form. (Cantonese tutor is just one example.)
-The **Coach** (a big cloud model) designs the worker persona, writes the system prompt and generates a 500-pair task dataset. The **Trainee** (a small open-source Qwen3 model) learns from that data with LoRA fine-tuning in Colab. You download a Bot App ZIP and run it offline.
+## 3 pillars
 
-This is **knowledge distillation**: the Teacher generates synthetic task data, the Student is fine-tuned on it.
+1. **ONE LOCAL AI** - Lives on your computer, not on our cloud. Double-click, works offline.
+2. **ONE JOB** - Does one redundant job only. Shop Bot only answers shop. Tutor Bot only tutors. Specialist, not generalist.
+3. **PRECISELY** - Knows your price, your style, your rules. Not approximate. Exact. Trained on your knowledge, checked by Critic, remembers via Memory Vault.
 
-## What redundant work can it replace?
+## Comparison
 
-- **Customer questions** (Shop Bot) — same price/menu/delivery questions, 24/7
-- **Student questions** (Tutor Bot) — same explanations and practice feedback
-- **Captions / emails** (Creator Bot) — same writing tasks in your style
-- **Reports / notes** (Office Bot) — same summaries and weekly reports
-- **Coaching** (Gym / Skill Bot) — same corrections and routines
-- **Onboarding / FAQs** — same internal answers for new staff or users
+| | Grok / Gemini | ForgeMyAI |
+| --- | --- | --- |
+| Scope | One big AI, does everything approximately | One small local AI, does one job precisely |
+| Where | Cloud | Local |
+| Price | $20/month rent | $9 once own forever |
+| Memory | Forgets you | Remembers you |
+
+## What is ONE job?
+
+Examples: Answer shop questions, Answer student questions, Write captions, Summarize reports, Coach gym form. **Pick ONE.**
 
 ## Live demo
 

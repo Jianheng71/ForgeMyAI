@@ -88,7 +88,8 @@ function buildBotAppHtml(payload: PackPayload): string {
 <div class="wrap">
   <div class="card">
     <h1>${escHtml(name)}</h1>
-    <div class="muted">Job: ${escHtml(job)} • Saves ${escHtml(hrs)} hrs/week • Local • Offline</div>
+    <div class="muted">ONE JOB: ${escHtml(job)} • LOCAL • PRECISE</div>
+    <div class="muted" style="margin-top:4px">Saves ${escHtml(hrs)} hrs/week • On your computer • Offline</div>
     <div style="margin-top:10px">
       <span class="pill">Local bot app</span><span class="pill">Offline</span><span class="pill">Yours forever</span>
     </div>
@@ -122,6 +123,7 @@ function buildBotAppHtml(payload: PackPayload): string {
   <div class="card">
     <h2>How to use</h2>
     <div class="muted">This is your local bot app. Open this file anytime. For the full trained model, use the ZIP's README + Colab notebook to train and run with Ollama.</div>
+    <div class="muted" style="margin-top:10px;font-weight:600">One Local AI. One Job. Precisely. Buy once, own forever.</div>
   </div>
 </div>
 <script>

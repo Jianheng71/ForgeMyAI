@@ -618,10 +618,15 @@ function knowledgeBlock(knowledgeText?: string): string {
 
 function jobBlock(job?: string): string {
   const j = (job || '').trim().slice(0, 200);
-  if (!j) return '';
+  const base = [
+    '',
+    'This AI does ONE job precisely. Generate Q&As ONLY for this job. Be precise: use exact prices, names, rules from user knowledge. No general answers.',
+  ];
+  if (!j) return base.join('\n');
   return [
     '',
     `This bot's JOB is to replace this redundant work: ${j}.`,
+    'This AI does ONE job precisely. Generate Q&As ONLY for this job. Be precise: use exact prices, names, rules from user knowledge. No general answers.',
     'Generate Q&As that are the exact repeatable tasks, not general chat. Each Q&A must be a real task the user repeats.',
   ].join('\n');
 }
