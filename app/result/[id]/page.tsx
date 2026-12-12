@@ -16,6 +16,7 @@ import { SampleTable } from '@/components/SampleTable';
 import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCounter';
 import { loadPack, savePack } from '@/lib/store';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
+import { formatCount } from '@/lib/repo-trust';
 import { Pack, QAPair } from '@/lib/types';
 
 function slugify(name: string): string {
@@ -396,7 +397,13 @@ export default function ResultPage() {
               </Text>
             </HStack>
             <Text color="secondary" type="supporting">
-              {pack.persona.repoKnowledge.repos.map((repo) => `${repo.name} (${repo.stars.toLocaleString('en-US')} stars)`).join(' · ')}
+              Trusted repos:{' '}
+              {pack.persona.repoKnowledge.repos
+                .map((repo) => `${repo.name} ${formatCount(repo.stars)} stars, ${formatCount(repo.forks ?? 0)} forks`)
+                .join(' | ')}
+              {pack.persona.repoKnowledge.filteredRepos && pack.persona.repoKnowledge.filteredRepos.length > 0
+                ? ` | Filtered spam: ${pack.persona.repoKnowledge.filteredRepos.join(', ')}`
+                : ''}
             </Text>
             <Text color="secondary" type="supporting">
               Every answer cites its repo source. No invented code: the Quality Gate drops answers that do not

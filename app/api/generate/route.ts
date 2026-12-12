@@ -3,6 +3,7 @@ import { CoachGenerationError, CoachKeyError, generateMorePairs, generatePersona
 import { readCoachOptions, validateCustomBaseUrl } from '@/lib/providers';
 import { asPersona } from '@/lib/payload';
 import { asRepoInfoList, fetchRepoKnowledge } from '@/lib/github-fetch';
+import { isBlacklistedRepoName } from '@/lib/repo-trust';
 import {
   BASE_MODELS,
   BaseModel,
@@ -95,11 +96,21 @@ export async function POST(request: Request) {
   if (job) input.job = job;
   if (body.pro === true) input.pro = true;
 
-  const selectedRepos = body.pro === true ? asRepoInfoList(body.repos) : [];
+  const selectedRepos =
+    body.pro === true ? asRepoInfoList(body.repos).filter((repo) => !isBlacklistedRepoName(repo.name)) : [];
+  const filteredRepos = Array.isArray(body.filteredRepos)
+    ? body.filteredRepos
+        .filter((name): name is string => typeof name === 'string')
+        .slice(0, 20)
+        .map((name) => name.slice(0, 120))
+    : [];
   let repoKnowledge;
   if (selectedRepos.length > 0) {
     try {
       repoKnowledge = await fetchRepoKnowledge(selectedRepos);
+      if (repoKnowledge && filteredRepos.length > 0) {
+        repoKnowledge = { ...repoKnowledge, filteredRepos };
+      }
     } catch {
       repoKnowledge = undefined;
     }

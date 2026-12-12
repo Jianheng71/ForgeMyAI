@@ -1,7 +1,21 @@
+import { fetchReadmeText } from './github-fetch';
+import { isBlacklistedRepoName, repoTrustScore } from './repo-trust';
 import { RepoInfo } from './types';
 
+export interface FilteredRepo {
+  name: string;
+  stars: number;
+  forks: number;
+  reason: string;
+}
+
 export interface RepoSearchResult {
+  /** Trusted repos only, ranked by stars × forks ratio. */
   repos: RepoInfo[];
+  /** Everything GitHub returned before the spam filter (for the UI/report). */
+  candidates: RepoInfo[];
+  /** Repos rejected by the spam filter, with the reason. */
+  filtered: FilteredRepo[];
   keywords: string[];
   fallback: boolean;
   message: string;
@@ -9,6 +23,9 @@ export interface RepoSearchResult {
 
 const SEARCH_TTL_MS = 10 * 60 * 1000;
 const searchCache = new Map<string, { at: number; result: RepoSearchResult }>();
+
+const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const MIN_README_CHARS = 2000;
 
 const DISPLAY_ALIASES: Record<string, string> = {
   // The repo moved, but "facebook/react" is still the name people know.
@@ -103,6 +120,8 @@ function toRepoInfo(item: Record<string, unknown>): RepoInfo | null {
     (licenseRecord && typeof licenseRecord.name === 'string' && licenseRecord.name) ||
     'No license';
   const stars = typeof item.stargazers_count === 'number' ? item.stargazers_count : 0;
+  const forks = typeof item.forks_count === 'number' ? item.forks_count : 0;
+  const pushedAt = typeof item.pushed_at === 'string' ? item.pushed_at : '';
   const description = typeof item.description === 'string' ? item.description.slice(0, 320) : '';
   return {
     name: displayName,
@@ -112,6 +131,8 @@ function toRepoInfo(item: Record<string, unknown>): RepoInfo | null {
     readme_url: `https://raw.githubusercontent.com/${displayName}/${defaultBranch}/README.md`,
     license,
     defaultBranch,
+    forks,
+    ...(pushedAt ? { pushedAt } : {}),
   };
 }
 
@@ -134,6 +155,69 @@ async function searchKeyword(keyword: string): Promise<RepoInfo[]> {
     .filter((repo): repo is RepoInfo => repo !== null);
 }
 
+/**
+ * Why a repo is not trustworthy, or null when it passes:
+ * 1. forks > 1000 OR forks/stars > 0.05 (star farms have huge stars, tiny forks)
+ * 2. pushed in the last 12 months
+ * 3. README longer than 2000 chars
+ * 4. has a description and a license
+ * 5. name is not a known star-farming name
+ */
+async function trustFailure(repo: RepoInfo): Promise<string | null> {
+  if (isBlacklistedRepoName(repo.name)) return 'blacklisted star-farming name';
+  const forks = repo.forks ?? 0;
+  const ratio = repo.stars > 0 ? forks / repo.stars : 0;
+  if (!(forks > 1000 || ratio > 0.05)) {
+    return `star-farmed: ${forks} forks / ${repo.stars} stars`;
+  }
+  const pushed = repo.pushedAt ? Date.parse(repo.pushedAt) : NaN;
+  if (!Number.isFinite(pushed) || Date.now() - pushed > ONE_YEAR_MS) {
+    return 'not updated in the last 12 months';
+  }
+  if (!repo.description.trim()) return 'missing description';
+  if (!repo.license || repo.license === 'No license') return 'missing license';
+  const readme = await fetchReadmeText(repo);
+  if (!readme || readme.text.trim().length <= MIN_README_CHARS) {
+    return `README missing or under ${MIN_README_CHARS} chars`;
+  }
+  return null;
+}
+
+async function filterTrustedRepos(
+  candidates: RepoInfo[],
+): Promise<{ trusted: RepoInfo[]; filtered: FilteredRepo[] }> {
+  const checks = await Promise.all(
+    candidates.map(async (repo) => ({ repo, reason: await trustFailure(repo) })),
+  );
+  const trusted: RepoInfo[] = [];
+  const filtered: FilteredRepo[] = [];
+  for (const check of checks) {
+    if (check.reason) {
+      filtered.push({
+        name: check.repo.name,
+        stars: check.repo.stars,
+        forks: check.repo.forks ?? 0,
+        reason: check.reason,
+      });
+    } else {
+      trusted.push(check.repo);
+    }
+  }
+  trusted.sort((a, b) => repoTrustScore(b) - repoTrustScore(a));
+  return { trusted, filtered };
+}
+
+function fallbackResult(keywords: string[]): RepoSearchResult {
+  return {
+    repos: [],
+    candidates: [],
+    filtered: [],
+    keywords,
+    fallback: true,
+    message: 'No repos found, using Coach knowledge',
+  };
+}
+
 export async function searchRepos(jobText: string): Promise<RepoSearchResult> {
   const plan = extractGithubKeywords(jobText);
   const cacheKey = `${plan.domain}:${plan.keywords.join(',')}`;
@@ -141,12 +225,7 @@ export async function searchRepos(jobText: string): Promise<RepoSearchResult> {
   if (cached && Date.now() - cached.at < SEARCH_TTL_MS) return cached.result;
 
   if (plan.skipGithub) {
-    const result: RepoSearchResult = {
-      repos: [],
-      keywords: plan.keywords,
-      fallback: true,
-      message: 'No repos found, using Coach knowledge',
-    };
+    const result = fallbackResult(plan.keywords);
     searchCache.set(cacheKey, { at: Date.now(), result });
     return result;
   }
@@ -162,37 +241,29 @@ export async function searchRepos(jobText: string): Promise<RepoSearchResult> {
         if (!previous || repo.stars > previous.stars) merged.set(key, repo);
       }
     }
-    const repos = [...merged.values()]
-      .sort((a, b) => b.stars - a.stars)
-      .slice(0, 5);
+    const candidates = [...merged.values()].sort((a, b) => b.stars - a.stars);
+    const { trusted, filtered } = await filterTrustedRepos(candidates);
+    const repos = trusted.slice(0, 5);
     const result: RepoSearchResult = repos.length
       ? {
           repos,
+          candidates,
+          filtered,
           keywords: plan.keywords,
           fallback: false,
-          message: `Found ${repos.length} high-star repos for ${plan.keywords.join(' / ')}`,
+          message: `Filtered ${filtered.length} spam repos, kept ${repos.length} trusted repos`,
         }
-      : {
-          repos: [],
-          keywords: plan.keywords,
-          fallback: true,
-          message: 'No repos found, using Coach knowledge',
-        };
+      : { ...fallbackResult(plan.keywords), candidates, filtered };
     searchCache.set(cacheKey, { at: Date.now(), result });
     return result;
   } catch {
-    const result: RepoSearchResult = {
-      repos: [],
-      keywords: plan.keywords,
-      fallback: true,
-      message: 'No repos found, using Coach knowledge',
-    };
+    const result = fallbackResult(plan.keywords);
     searchCache.set(cacheKey, { at: Date.now(), result });
     return result;
   }
 }
 
-/** Required v4 API: top 5 public high-star repos for a one-job description. */
+/** Required v4 API: top 5 trusted public high-star repos for a one-job description. */
 export async function findTopRepos(jobText: string): Promise<RepoInfo[]> {
   return (await searchRepos(jobText)).repos;
 }

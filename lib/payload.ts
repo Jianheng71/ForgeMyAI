@@ -50,11 +50,21 @@ function asRepoKnowledge(value: unknown): RepoKnowledge | undefined {
       readme_url: typeof item.readme_url === 'string' ? item.readme_url : '',
       license: typeof item.license === 'string' ? item.license.slice(0, 80) : 'No license',
       defaultBranch: typeof item.defaultBranch === 'string' ? item.defaultBranch.slice(0, 80) : 'main',
+      ...(typeof item.forks === 'number' && Number.isFinite(item.forks)
+        ? { forks: Math.max(0, item.forks) }
+        : {}),
+      ...(typeof item.pushedAt === 'string' ? { pushedAt: item.pushedAt.slice(0, 40) } : {}),
     }))
     .filter((repo) => repo.name);
   const repoText = typeof record.repoText === 'string' ? record.repoText.slice(0, 20000) : '';
+  const filteredRepos = Array.isArray(record.filteredRepos)
+    ? record.filteredRepos
+        .filter((name): name is string => typeof name === 'string')
+        .slice(0, 20)
+        .map((name) => name.slice(0, 120))
+    : [];
   if (repos.length === 0) return undefined;
-  return { repos, repoText };
+  return { repos, repoText, ...(filteredRepos.length ? { filteredRepos } : {}) };
 }
 
 export function asPersona(value: unknown): Persona | null {

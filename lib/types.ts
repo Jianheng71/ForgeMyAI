@@ -32,12 +32,18 @@ export interface RepoInfo {
   license: string;
   /** Default branch from GitHub search (used to fetch README). */
   defaultBranch?: string;
+  /** Fork count from GitHub (used by the spam filter). */
+  forks?: number;
+  /** Last push date from GitHub (ISO string). */
+  pushedAt?: string;
 }
 
 /** Repo docs actually pulled for this pack. */
 export interface RepoKnowledge {
   repos: RepoInfo[];
   repoText: string;
+  /** Repo names rejected as spam/untrusted during PRO search. */
+  filteredRepos?: string[];
 }
 
 export interface QAPair {

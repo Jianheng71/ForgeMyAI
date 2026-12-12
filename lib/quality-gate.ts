@@ -1,3 +1,4 @@
+import { isBlacklistedRepoName } from './repo-trust';
 import { QAPair, RepoKnowledge } from './types';
 
 export interface GateResult {
@@ -47,8 +48,20 @@ function codeTokens(text: string): string[] {
 }
 
 /**
+ * A source is trusted only when it is one of the selected repos and is not a
+ * spam repo (blacklisted name or rejected by the PRO spam filter).
+ */
+export function isTrustedRepoSource(source: string, repoKnowledge: RepoKnowledge): boolean {
+  const clean = (source || '').trim();
+  if (!clean) return false;
+  if (isBlacklistedRepoName(clean)) return false;
+  if ((repoKnowledge.filteredRepos || []).some((name) => repoNameMatches(clean, name))) return false;
+  return repoKnowledge.repos.some((repo) => repoNameMatches(clean, repo.name));
+}
+
+/**
  * PRO grounding gate. When repo knowledge exists, every pair must:
- * - cite a selected repo in `source`,
+ * - cite a trusted selected repo in `source` (never a filtered spam repo),
  * - name that repo in `reasoning` ("From facebook/react README..."),
  * - avoid invented code. If the answer shows code-like tokens, at least one
  *   must appear in the fetched repo text.
@@ -56,7 +69,7 @@ function codeTokens(text: string): string[] {
 export function hasRepoGrounding(pair: QAPair, repoKnowledge?: RepoKnowledge): boolean {
   if (!repoKnowledge || repoKnowledge.repos.length === 0) return true;
   const source = (pair.source || '').trim();
-  if (!source) return false;
+  if (!isTrustedRepoSource(source, repoKnowledge)) return false;
   const repo = repoKnowledge.repos.find((candidate) => repoNameMatches(source, candidate.name));
   if (!repo) return false;
   const reasoning = (pair.reasoning || '').toLowerCase();
@@ -78,6 +91,9 @@ export function qualityGate(pair: QAPair, repoKnowledge?: RepoKnowledge): GateRe
   const reasons: string[] = [];
   if (!hasMethod(pair)) reasons.push('missing method/steps');
   if (!canGeneralize(pair)) reasons.push('method not generalizable');
+  if (repoKnowledge && repoKnowledge.repos.length > 0 && pair.source && !isTrustedRepoSource(pair.source, repoKnowledge)) {
+    reasons.push('source is not a trusted repo');
+  }
   if (!hasRepoGrounding(pair, repoKnowledge)) reasons.push('answer not grounded in selected repo');
   return { pass: reasons.length === 0, reasons };
 }

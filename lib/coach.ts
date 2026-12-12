@@ -6,7 +6,7 @@ import {
   RepoKnowledge,
   TARGET_DATASET_SIZE,
 } from './types';
-import { filterFishingPairs, methodsAreDistinctAcrossJobs } from './quality-gate';
+import { filterFishingPairs, methodsAreDistinctAcrossJobs, qualityGate } from './quality-gate';
 import {
   callCoachProvider,
   defaultModelFor,
@@ -398,9 +398,12 @@ export function fallbackPersona(input: CreateInput, knowledgeText = '', repoKnow
   const languageInstruction = languageLine(input.language);
   const topicLine = seed.topics.join(', ');
   const repoPairs = repoKnowledge && repoKnowledge.repos.length > 0
-    ? buildRepoDemoPairs(repoKnowledge, seed.name, knowledgeText, 20)
+    ? buildRepoDemoPairs(repoKnowledge, seed.name, knowledgeText, 40)
+        .filter((pair) => qualityGate(pair, repoKnowledge).pass)
+        .slice(0, 20)
     : [];
-  const sampleQa = repoPairs.length > 0
+  const hasRepoGrounding = repoPairs.length > 0;
+  const sampleQa = hasRepoGrounding
     ? repoPairs
     : buildFallbackPairs(
         {
@@ -427,9 +430,9 @@ export function fallbackPersona(input: CreateInput, knowledgeText = '', repoKnow
       languageInstruction,
       `Focus on: ${topicLine}.`,
       'Stay in character. Be specific. Avoid generic chatbot filler.',
-      ...(repoKnowledge && repoKnowledge.repos.length > 0
+      ...(hasRepoGrounding
         ? [
-            `PRO repo grounding: use ONLY facts and code from ${repoKnowledge.repos.map((repo) => repo.name).join(', ')} plus user knowledge. Never invent code. Cite the repo name when answering.`,
+            `PRO repo grounding: use ONLY facts and code from ${repoKnowledge!.repos.map((repo) => repo.name).join(', ')} plus user knowledge. Never invent code. Cite the repo name when answering.`,
           ]
         : []),
       ...seed.rules.map((rule) => `Rule: ${rule}`),
@@ -438,7 +441,7 @@ export function fallbackPersona(input: CreateInput, knowledgeText = '', repoKnow
     rules: seed.rules,
     topics: seed.topics,
     sample_qa: sampleQa,
-    ...(repoKnowledge && repoKnowledge.repos.length > 0 ? { repoKnowledge } : {}),
+    ...(hasRepoGrounding ? { repoKnowledge } : {}),
   };
 }
 
@@ -1317,7 +1320,8 @@ export function normalizePersona(raw: unknown, input: CreateInput, knowledgeText
   let finalSamples = gated.kept;
   if (finalSamples.length < 20) {
     const extra = fill(20 - finalSamples.length, new Set(finalSamples.map((p) => p.question.toLowerCase().trim())))
-      .map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea));
+      .map((p) => ensureFishingFields(p, topics[0] || 'Handle this job precisely', input.idea))
+      .filter((p) => qualityGate(p, repoKnowledge).pass);
     finalSamples = [...finalSamples, ...extra].slice(0, 20);
   }
   return {

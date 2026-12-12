@@ -40,9 +40,18 @@ How PRO works:
 
 1. Type the job (for example `Make me a React expert`).
 2. PRO extracts keywords (`react`, `next.js`) and searches GitHub's public API for repos with 1000+ stars.
-3. You tick the repos to use. The app fetches READMEs (main, then master) plus one example file when available.
-4. The Coach teaches the Core Ability from those real docs. If a Q&A invents code that is not in the repo,
-   the Quality Gate fails it and regeneration runs.
+3. Every result passes the **trust filter** before you see it:
+   - forks > 1000 or forks/stars > 0.05 (star farms have huge stars and tiny forks)
+   - pushed in the last 12 months
+   - README longer than 2000 chars
+   - has a description and a license
+   - name is not a known star-farming name (`rea`, `follow`, `star`, `sub`, ...)
+4. Trusted repos are ranked by **stars × forks ratio**, not stars alone. The UI reports
+   `Filtered N spam repos, kept M trusted repos`, and `/result` lists trusted repos (stars + forks)
+   next to the filtered spam names.
+5. You tick the repos to use. The app fetches READMEs (default branch, then main/master) plus one example file when available.
+6. The Coach teaches the Core Ability from those real docs. If a Q&A cites a filtered spam repo or invents code
+   that is not in the repo, the Quality Gate fails it and regeneration runs.
 
 If GitHub returns nothing, PRO falls back to Coach knowledge and says **"No repos found, using Coach knowledge"**.
 

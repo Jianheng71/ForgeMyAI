@@ -35,12 +35,33 @@ async function fetchText(url: string): Promise<string | null> {
   }
 }
 
-async function fetchReadme(repo: RepoInfo): Promise<{ text: string; path: string } | null> {
+function readmePointer(text: string): string | null {
+  const line = text.trim();
+  if (!line || line.length > 200 || line.includes('\n')) return null;
+  return /^[A-Za-z0-9_./-]+\.(md|rst)$/i.test(line) ? line : null;
+}
+
+/**
+ * Fetch README from the default branch, then main, then master. Some repos
+ * keep only a pointer at the root (next.js: "packages/next/README.md"), so a
+ * short path-only README is followed once to the real document.
+ */
+export async function fetchReadmeText(repo: RepoInfo): Promise<{ text: string; path: string } | null> {
   for (const branch of uniqueBranches(repo)) {
     for (const filename of README_FILENAMES) {
       const url = `https://raw.githubusercontent.com/${repo.name}/${branch}/${filename}`;
-      const text = await fetchText(url);
-      if (text) return { text, path: filename };
+      let text = await fetchText(url);
+      if (!text) continue;
+      let path = filename;
+      const pointer = readmePointer(text);
+      if (pointer) {
+        const followed = await fetchText(`https://raw.githubusercontent.com/${repo.name}/${branch}/${pointer}`);
+        if (followed) {
+          text = followed;
+          path = pointer;
+        }
+      }
+      return { text, path };
     }
   }
   return null;
@@ -88,7 +109,7 @@ export async function fetchRepoKnowledge(repos: RepoInfo[]): Promise<RepoKnowled
     : 0;
 
   for (const repo of selected) {
-    const [readme, example] = await Promise.all([fetchReadme(repo), fetchExample(repo)]);
+    const [readme, example] = await Promise.all([fetchReadmeText(repo), fetchExample(repo)]);
     if (!readme && !example) continue;
     const block = repoBlock(repo, readme, example);
     const clipped = block.slice(0, perRepoBudget);
@@ -123,6 +144,10 @@ export function asRepoInfoList(value: unknown): RepoInfo[] {
           : `https://raw.githubusercontent.com/${name}/main/README.md`,
       license: typeof record.license === 'string' ? record.license.slice(0, 80) : 'No license',
       defaultBranch: typeof record.defaultBranch === 'string' ? record.defaultBranch.slice(0, 80) : 'main',
+      ...(typeof record.forks === 'number' && Number.isFinite(record.forks)
+        ? { forks: Math.max(0, record.forks) }
+        : {}),
+      ...(typeof record.pushedAt === 'string' ? { pushedAt: record.pushedAt.slice(0, 40) } : {}),
     });
   }
   return repos;

@@ -105,6 +105,7 @@ export default function CreatePage() {
   const [knowledgeHint, setKnowledgeHint] = useState('Paste the boring text you repeat: menu, FAQs, email template, notes.');
   const [mode, setMode] = useState<'free' | 'pro'>('free');
   const [repos, setRepos] = useState<RepoInfo[]>([]);
+  const [filteredRepos, setFilteredRepos] = useState<{ name: string; reason: string }[]>([]);
   const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
   const [repoKeywords, setRepoKeywords] = useState<string[]>([]);
   const [repoMessage, setRepoMessage] = useState('');
@@ -164,12 +165,21 @@ export default function CreatePage() {
       if (!response.ok) throw new Error(data?.error || 'Repo search failed');
       const found: RepoInfo[] = Array.isArray(data.repos) ? data.repos : [];
       setRepos(found);
+      const rawFiltered: unknown[] = Array.isArray(data.filtered) ? data.filtered : [];
+      setFilteredRepos(
+        rawFiltered
+          .filter((item): item is { name: string; reason?: string } =>
+            Boolean(item) && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string',
+          )
+          .map((item) => ({ name: item.name, reason: item.reason || 'untrusted' })),
+      );
       setRepoKeywords(Array.isArray(data.keywords) ? data.keywords : []);
       setRepoFallback(Boolean(data.fallback));
       setRepoMessage(typeof data.message === 'string' ? data.message : '');
       setSelectedRepos(found.map((repo) => repo.name));
     } catch (caught) {
       setRepos([]);
+      setFilteredRepos([]);
       setSelectedRepos([]);
       setRepoFallback(true);
       setRepoMessage((caught as Error).message || 'No repos found, using Coach knowledge');
@@ -220,6 +230,7 @@ export default function CreatePage() {
           job: job.trim() || undefined,
           pro: mode === 'pro' || undefined,
           repos: mode === 'pro' ? repos.filter((repo) => selectedRepos.includes(repo.name)) : undefined,
+          filteredRepos: mode === 'pro' && filteredRepos.length ? filteredRepos.map((repo) => repo.name) : undefined,
           timesPerDay: times || undefined,
           minsPerTask: mins || undefined,
         }),
@@ -308,6 +319,11 @@ export default function CreatePage() {
                       {repoFallback ? 'No repos found, using Coach knowledge' : repoMessage}
                     </Text>
                   ) : null}
+                  {filteredRepos.length > 0 ? (
+                    <Text color="secondary" type="supporting">
+                      Spam filtered out: {filteredRepos.map((repo) => repo.name).join(', ')}
+                    </Text>
+                  ) : null}
                   {repos.length > 0 ? (
                     <VStack gap={2} width="100%">
                       {repos.map((repo) => (
@@ -323,6 +339,7 @@ export default function CreatePage() {
                               <HStack gap={2} wrap="wrap" vAlign="center">
                                 <Text weight="semibold">{repo.name}</Text>
                                 <Badge variant="neutral" label={`${formatStars(repo.stars)} stars`} />
+                                <Badge variant="neutral" label={`${formatStars(repo.forks ?? 0)} forks`} />
                                 <Badge variant="neutral" label={repo.license} />
                               </HStack>
                               <Text color="secondary" type="supporting">

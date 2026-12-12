@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.0.1 - PRO repo trust filter (2026-12-11)
+
+- PRO repo search now rejects star-farmed/spam repos before showing them: forks > 1000 or forks/stars > 0.05, pushed within 12 months, README > 2000 chars, description + license present, and no blacklisted name (`rea`, `follow`, `star`, `sub`, `free stars`).
+- Trusted repos are ranked by stars × forks ratio instead of stars alone.
+- UI reports `Filtered N spam repos, kept M trusted repos`; `/result` lists trusted repos with stars + forks and the filtered spam names.
+- Quality Gate rejects any Q&A whose `source` is not in the trusted repo list (including filtered spam repos).
+- README pointer files are followed (next.js root `readme.md` points to `packages/next/README.md`).
+
 ## v4.0.0 - PRO: GitHub High-Star Repo Training (2026-12-11)
 
 - Add PRO mode on `/create`: Free stays Coach-knowledge only; PRO searches public GitHub repos with 1000+ stars, lets the user tick repos, and trains on real READMEs plus one example file per repo.
