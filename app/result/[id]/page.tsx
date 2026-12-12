@@ -13,11 +13,25 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 const ChatPreview = dynamic(
   () => import('@/components/ChatPreview').then((mod) => mod.ChatPreview),
-  { ssr: false },
+  {
+    ssr: false,
+    loading: () => (
+      <Card padding={4} variant="muted">
+        <Text color="secondary">Loading chat preview…</Text>
+      </Card>
+    ),
+  },
 );
 const SampleTable = dynamic(
   () => import('@/components/SampleTable').then((mod) => mod.SampleTable),
-  { ssr: false },
+  {
+    ssr: false,
+    loading: () => (
+      <Card padding={4} variant="muted">
+        <Text color="secondary">Loading training samples…</Text>
+      </Card>
+    ),
+  },
 );
 import dynamic from 'next/dynamic';
 import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCounter';
