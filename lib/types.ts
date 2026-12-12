@@ -48,6 +48,9 @@ export interface RepoKnowledge {
   filteredRepos?: string[];
 }
 
+/** Curriculum difficulty tier for one core ability. */
+export type Difficulty = 'Easy' | 'Medium' | 'Hard';
+
 export interface QAPair {
   question: string;
   answer: string;
@@ -59,6 +62,72 @@ export interface QAPair {
   reasoning?: string;
   /** Repo this answer is grounded in, e.g. "facebook/react". */
   source?: string;
+  /** v5: Easy / Medium / Hard tier of the core ability. */
+  difficulty?: Difficulty;
+  /** v5: this row asks for the first step and ends with "What is the next step?". */
+  socratic?: boolean;
+  /** v5: this row shows a good answer next to a bad answer. */
+  goodVsBad?: boolean;
+  /** v5: written by the reteach pass (kept when the dataset is trimmed). */
+  retaught?: boolean;
+}
+
+/** One score from the step-0 diagnosis (0-100 plus the raw x/5 count). */
+export interface DiagnosisScore {
+  coreAbility: string;
+  score: number;
+  correct: number;
+  total: number;
+}
+
+/** Step 0: how strong the user is at each core ability, and where the Q&As go. */
+export interface Diagnosis {
+  scores: DiagnosisScore[];
+  allocation: { coreAbility: string; qnaCount: number }[];
+  summary: string;
+  allocationSummary: string;
+  /** 20 diagnostic questions (5 per core ability, Easy/Medium/Hard mix). */
+  questions: string[];
+  source: 'demo' | 'coach';
+}
+
+export interface CurriculumLesson {
+  lesson: number;
+  coreAbility: string;
+  shortName: string;
+  difficulty: Difficulty;
+  qnaCount: number;
+}
+
+/** Ordered teaching plan: Easy -> Medium -> Hard, grouped by core ability. */
+export interface Curriculum {
+  lessons: CurriculumLesson[];
+}
+
+/** One good/bad contrast pair used to show what a wrong answer looks like. */
+export interface GoodVsBad {
+  coreAbility: string;
+  question: string;
+  goodAnswer: string;
+  badAnswer: string;
+  whyBad: string;
+}
+
+export interface EvalScore {
+  coreAbility: string;
+  score: number;
+  correct: number;
+  total: number;
+  weak: boolean;
+}
+
+/** Result of "Test My Bot - 50 Tasks". */
+export interface EvalResult {
+  overall: number;
+  tasks: number;
+  scores: EvalScore[];
+  retaught: boolean;
+  summary: string;
 }
 
 export interface MethodCard {
@@ -75,6 +144,14 @@ export interface Persona {
   sample_qa: QAPair[];
   /** v4 PRO repo knowledge used to ground this persona. */
   repoKnowledge?: RepoKnowledge;
+  /** v5 step 0: strengths/weaknesses per core ability + Q&A allocation. */
+  diagnosis?: Diagnosis;
+  /** v5: ordered Easy -> Hard teaching plan. */
+  curriculum?: Curriculum;
+  /** v5: 20 good-vs-bad contrast pairs per core ability. */
+  goodVsBad?: GoodVsBad[];
+  /** v5: "Adaptive, Socratic, Patient". */
+  coachStyle?: string;
 }
 
 export interface PackVersionSnapshot {
@@ -105,6 +182,10 @@ export interface Pack {
   /** Version history (old snapshots) for download/changelog. */
   history?: PackVersionSnapshot[];
   changelog?: string[];
+  /** v5: last "Test My Bot - 50 Tasks" result. */
+  evalResult?: EvalResult;
+  /** v5: a reteach pass has been merged into this pack. */
+  retaught?: boolean;
 }
 
 export const TARGET_DATASET_SIZE = 500;

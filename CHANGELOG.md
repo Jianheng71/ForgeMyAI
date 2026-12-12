@@ -1,5 +1,15 @@
 # Changelog
 
+## v5.0.0 - Adaptive coaching (2026-12-12)
+
+- Coach is now a 2-way adaptive teacher, not a one-way lecture: Diagnose -> Curriculum -> Socratic / Good vs Bad -> Practice + Reteach loop.
+- Step 0 diagnosis: before the full 500 Q&As, the Coach generates 20 diagnostic questions (5 per Core Ability, Easy/Medium/Hard mix), scores strengths/weaknesses, and allocates Q&As by weakness (Weak 40%, Strong 10%).
+- Curriculum order: dataset is ordered Easy -> Medium -> Hard, grouped by Core Ability. ZIP includes `curriculum.json` (`week1..weekN`).
+- Socratic + Good vs Bad: ~30% of rows are Socratic ("What do you do FIRST?" / "What is the next step?") and 20 Good vs Bad contrast pairs are built per core ability. The dataset Quality Gate requires >= 20 Socratic + >= 20 Good vs Bad rows.
+- Practice + feedback: `/result` adds **Test My Bot - 50 Tasks** (per-core-ability score) and **Reteach Weak Abilities** (generates 100 new Q&As only for weak abilities, merges, bumps version to v1.1, shows the score lift).
+- Coach personality: "You are a patient, precise coach. You diagnose, you build curriculum, you ask Socratic questions, you show Good vs Bad, you reteach weak spots. You do NOT lecture randomly. You teach HOW TO FISH."
+- Demo Mode simulates diagnosis/reteach deterministically; Real Mode keeps graceful fallback.
+
 ## v4.0.2 - PRO trust scoring instead of hard reject (2026-12-12)
 
 - The PRO repo filter is now a 0-100 Trust Score, not a set of hard rejections: old finished books

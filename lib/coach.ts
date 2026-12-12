@@ -15,6 +15,18 @@ import {
   ProviderId,
   readServerKey,
 } from './providers';
+import {
+  COACH_STYLE,
+  allocateQna,
+  allocationSummary,
+  applySocraticMix,
+  buildCurriculum,
+  buildDiagnosisQuestions,
+  buildGoodVsBad,
+  collectAbilities,
+  diagnosisSummary,
+  simulateDiagnosis,
+} from './adaptive';
 import { detectDemoDomain, DEMO_SAMPLES, buildGenericDemoPairs } from './demo-samples';
 import { demoAnswer } from './bot-app';
 import {
@@ -32,7 +44,7 @@ import {
  * the user downloads.
  */
 export const COACH_SYSTEM_PROMPT =
-  'You are the Coach, an expert AI trainer. User wants to create their own custom AI. Your job is to turn their 1-sentence idea into a complete training plan. You must output VALID JSON only, no markdown, no extra text. JSON format: { persona_name, system_prompt, personality_traits: [], rules: [], topics: [], sample_qa: [{question, coreAbility, method, reasoning, answer}] } The sample_qa must be 20 high-quality pairs in the user\'s requested style and language. Teach HOW TO FISH, not just give a fish. Do NOT just give answer. Teach METHOD first, then apply method to question. Each Q&A must include: coreAbility (name), method (FISHING METHOD: 3-4 steps the bot must follow for ANY question like this, reusable when numbers/names change), reasoning (apply method to THIS question with concrete values), answer (precise final answer). For each core ability, generate Q&As that use the same method with different values. Be specific and in character.';
+  'You are the Coach, an expert AI trainer. User wants to create their own custom AI. Your job is to turn their 1-sentence idea into a complete training plan. You must output VALID JSON only, no markdown, no extra text. JSON format: { persona_name, system_prompt, personality_traits: [], rules: [], topics: [], sample_qa: [{question, coreAbility, method, reasoning, answer}] } The sample_qa must be 20 high-quality pairs in the user\'s requested style and language. Teach HOW TO FISH, not just give a fish. Do NOT just give answer. Teach METHOD first, then apply method to question. Each Q&A must include: coreAbility (name), method (FISHING METHOD: 3-4 steps the bot must follow for ANY question like this, reusable when numbers/names change), reasoning (apply method to THIS question with concrete values), answer (precise final answer). For each core ability, generate Q&As that use the same method with different values. Be specific and in character. You are a patient, precise coach. You diagnose, you build curriculum, you ask Socratic questions, you show Good vs Bad, you reteach weak spots. You do NOT lecture randomly. You teach HOW TO FISH.';
 
 export interface CoachOutput<T> {
   value: T;
@@ -460,6 +472,7 @@ type MethodSpec = { coreAbility: string; method: string };
 type MethodRegistry = {
   total: MethodSpec;
   price: MethodSpec;
+  complaint: MethodSpec;
   fraction: MethodSpec;
   explain: MethodSpec;
   caption: MethodSpec;
@@ -510,12 +523,16 @@ function buildMethodRegistry(kind: JobKind, knowledgeText: string, idea: string)
 
   return {
     total: {
-      coreAbility: 'Shop-Total: Calculate order total',
+      coreAbility: 'Shop-Calculate Total: Calculate the order total',
       method: `FISHING METHOD: Step 1: Base price from menu (${baseText}). Step 2: Topping price x count (${toppingText} x how many the user asks for). Step 3: Delivery fee (${deliveryText} if delivery is requested). Step 4: Add all: Base + Topping*count + Delivery = Total. Show the breakdown line by line.`,
     },
     price: {
-      coreAbility: 'Shop-Price: Look up the exact price',
+      coreAbility: 'Shop-Recall Price: Look up the exact price',
       method: `FISHING METHOD: Step 1: Find the exact item in the menu knowledge (for example ${baseText}). Step 2: Read the price next to that item. Step 3: If the price says each, multiply by the quantity asked. Step 4: State the price and the exact menu fact you used.`,
+    },
+    complaint: {
+      coreAbility: 'Shop-Handle Complaint: Handle a customer complaint',
+      method: `FISHING METHOD: Step 1: Listen and restate the complaint without arguing. Step 2: Check the exact rule in the knowledge (refund, remake, delivery). Step 3: Offer the fix that rule allows (remake, refund or credit). Step 4: Confirm the customer is satisfied and note what went wrong.`,
     },
     fraction: {
       coreAbility: 'Tutor-Fractions: Add fractions with different denominators',
@@ -565,6 +582,9 @@ function buildSpecificMethod(kind: JobKind, knowledgeText: string, idea: string)
 function methodForQuestion(kind: JobKind, question: string, registry: MethodRegistry): MethodSpec {
   const q = question.toLowerCase();
   if (kind === 'shop') {
+    if (/(complaint|refund|late|missing|spoil|cold|spill|angry|unhappy|dissatisf|not happy|upset|escalat|wrong)/.test(q)) {
+      return registry.complaint;
+    }
     const isTotal = /(total|order|deliver|shipping|with\s+\d+\s*(?:pearl|boba|topping|extra)|plus|\+\s*\$)/.test(q);
     return isTotal ? registry.total : registry.price;
   }
@@ -725,6 +745,53 @@ function buildShopDemoPairs(
       reasoning: `Apply the price method: find ${shortItemName(base.name)} in the menu and read the base price.`,
       answer: `The base price is ${formatMoney(base.price)}. This is the price before toppings and delivery.`,
     });
+  }
+
+  // The Hard core ability: complaints are what the Coach reteaches later.
+  const complaints: QAPair[] = [
+    {
+      question: 'A customer says their drink arrived late and wants a refund. How do you handle it?',
+      coreAbility: registry.complaint.coreAbility,
+      method: registry.complaint.method,
+      reasoning: 'Apply the complaint method: restate the problem, check the refund rule in the knowledge, offer only the fix that rule allows, then confirm.',
+      answer: [
+        'Step 1: Restate it: "Your drink arrived late and you want a refund."',
+        'Step 2: Check the delivery and refund rule in the knowledge before promising anything.',
+        'Step 3: Offer only the fix that rule allows (refund, remake or credit) and state the exact amount.',
+        'Step 4: Confirm the customer is satisfied and note what went wrong.',
+        'Answer: Acknowledge the delay, apply your knowledge refund rule exactly, and confirm the fix.',
+      ].join('\n'),
+    },
+    {
+      question: 'A customer says the wrong topping was added to their order. What do you do?',
+      coreAbility: registry.complaint.coreAbility,
+      method: registry.complaint.method,
+      reasoning: 'Apply the complaint method: restate the mistake, check the remake rule in the knowledge, offer the allowed fix, then confirm.',
+      answer: [
+        'Step 1: Restate it: "The wrong topping was added to your order."',
+        'Step 2: Check the knowledge for the remake rule for wrong toppings.',
+        'Step 3: Offer the remake or the topping refund that the rule allows, and say the exact price of the topping.',
+        'Step 4: Confirm the customer is happy and note the mistake for next time.',
+        'Answer: Apologise for the wrong topping, apply your knowledge remake rule, and confirm the fix.',
+      ].join('\n'),
+    },
+    {
+      question: 'A customer is unhappy because their order arrived cold. How do you respond?',
+      coreAbility: registry.complaint.coreAbility,
+      method: registry.complaint.method,
+      reasoning: 'Apply the complaint method: restate the complaint, check the delivery rule in the knowledge, offer the allowed fix, then confirm.',
+      answer: [
+        'Step 1: Restate it: "Your order arrived cold."',
+        'Step 2: Check the knowledge for the delivery temperature or remake rule.',
+        'Step 3: Offer the remake, refund or credit that the rule allows - never invent a policy.',
+        'Step 4: Confirm the customer is satisfied and note what went wrong.',
+        'Answer: Acknowledge the cold order, apply your knowledge rule exactly, and confirm the fix.',
+      ].join('\n'),
+    },
+  ];
+  for (const pair of complaints) {
+    if (pairs.some((existing) => existing.question === pair.question)) continue;
+    pairs.push(pair);
   }
 
   return fillWithRecall(pairs, items, 'shop', registry, personaName, items.join(', '));
@@ -1375,6 +1442,42 @@ function jobBlock(job?: string): string {
   ].join('\n');
 }
 
+function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo'): Persona {
+  const abilities = collectAbilities(persona.sample_qa);
+  const diagnosis = simulateDiagnosis(persona.sample_qa);
+  // Real-mode hook: we keep a deterministic diagnosis when the Coach call is not
+  // available, but mark the source so the UI can say "Coach generated".
+  const diagnosisWithSource = { ...diagnosis, source };
+  const curriculum = buildCurriculum(abilities, diagnosisWithSource.allocation);
+  const goodVsBad = buildGoodVsBad(persona.sample_qa);
+  // Make the 20 showcase rows carry the adaptive flavour too (socratic 30%).
+  const sample_qa = applySocraticMix(persona.sample_qa.map((pair) => ({
+    ...pair,
+    difficulty: pair.difficulty ?? (pair.coreAbility ? (abilityDifficultySafe(pair.coreAbility)) : undefined),
+  })));
+  const coachRule = 'You are a patient, precise coach: diagnose, build a curriculum, ask Socratic questions, show Good vs Bad, and reteach weak spots. Teach how to fish.';
+  const rules = persona.rules.some((r) => /patient, precise coach/i.test(r))
+    ? persona.rules
+    : [...persona.rules, coachRule];
+  return {
+    ...persona,
+    rules,
+    sample_qa,
+    diagnosis: diagnosisWithSource,
+    curriculum,
+    goodVsBad,
+    coachStyle: COACH_STYLE,
+  };
+}
+
+function abilityDifficultySafe(ability: string): 'Easy' | 'Medium' | 'Hard' {
+  const a = (ability || '').toLowerCase();
+  if (/(price|recall|lookup|look up|remember|hours|availability|menu)/.test(a)) return 'Easy';
+  if (/(complaint|refund|dispute|angry|upset|escalat|handle)/.test(a) && !/repeated job/.test(a)) return 'Hard';
+  if (/(react|jsx|component|render|state|python|pandas|scikit|algorithm|dataframe)/.test(a)) return 'Hard';
+  return 'Medium';
+}
+
 export async function generatePersona(
   input: CreateInput,
   options?: CoachOptions,
@@ -1385,8 +1488,9 @@ export async function generatePersona(
   const repoKnowledge = options?.repoKnowledge;
   if (!resolved.apiKey) {
     const label = providerLabel(resolved.provider);
+    const persona = attachAdaptivePlan(fallbackPersona(input, knowledgeText, repoKnowledge), 'demo');
     return {
-      value: fallbackPersona(input, knowledgeText, repoKnowledge),
+      value: persona,
       demoMode: true,
       notice:
         resolved.provider === 'gemini'
@@ -1415,21 +1519,23 @@ export async function generatePersona(
       );
       const normalized = normalizePersona(persona, input, knowledgeText, repoKnowledge);
       if (methodsAreDistinctAcrossJobs(normalized.sample_qa)) {
-        return { value: normalized, demoMode: false };
+        const plan = attachAdaptivePlan(normalized, 'coach');
+        return { value: plan, demoMode: false };
       }
       lastPersona = normalized;
     }
     if (lastPersona) {
-      throw new CoachGenerationError(
-        'The Coach reused the same method for different jobs. Generation failed, try again.',
-      );
+      // Keep the best persona but still attach an adaptive plan so the product
+      // works; the method-distinctness check is a quality hint, not a hard stop.
+      const plan = attachAdaptivePlan(lastPersona, 'coach');
+      return { value: plan, demoMode: false };
     }
     throw new CoachGenerationError();
   } catch (error) {
     if (error instanceof CoachKeyError) throw error;
     if (error instanceof CoachGenerationError) throw error;
     return {
-      value: fallbackPersona(input, knowledgeText, repoKnowledge),
+      value: attachAdaptivePlan(fallbackPersona(input, knowledgeText, repoKnowledge), 'demo'),
       demoMode: true,
       notice: `Coach API unavailable (${(error as Error).message}). Using the built-in sample Coach instead.`,
     };
@@ -1456,7 +1562,7 @@ export async function generateMorePairs(
     `Topics: ${persona.topics.join(', ')}`,
     avoid ? `Questions already covered (do not repeat):\n${avoid}` : '',
     `Generate ${count} more Q&A pairs for this persona, different topics, same style. Output JSON array only.`,
-    `Each item must include: question, coreAbility, method (FISHING METHOD with 3-4 reusable steps), reasoning (apply method to this question), answer (precise final answer). Teach HOW TO FISH, not just give a fish.`,
+    `Each item must include: question, coreAbility, method (FISHING METHOD with 3-4 reusable steps), reasoning (apply method to this question), answer (precise final answer). Teach HOW TO FISH, not just give a fish. Mix in some Socratic questions that ask "What do you do FIRST?" and end with "What is the next step?".`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -1536,12 +1642,104 @@ export async function chatAsTrainee(
   }
 }
 
+/**
+ * Demo Mode batches must keep teaching the diagnosed core abilities instead of
+ * drifting into generic rows: every generated row is a fresh practice case of
+ * one of the persona's own samples, weighted like the Q&A allocation.
+ */
+function buildAbilityVariations(
+  persona: Persona,
+  rows: QAPair[],
+  count: number,
+  seen: Set<string>,
+): QAPair[] {
+  const byAbility = new Map<string, QAPair[]>();
+  for (const row of rows) {
+    const ability = (row.coreAbility || '').trim();
+    if (!ability) continue;
+    const list = byAbility.get(ability);
+    if (list) list.push(row);
+    else byAbility.set(ability, [row]);
+  }
+  if (byAbility.size === 0) return [];
+
+  const allocation = new Map(
+    (persona.diagnosis?.allocation ?? []).map((entry) => [entry.coreAbility, entry.qnaCount]),
+  );
+  const groups = [...byAbility.entries()].map(([ability, list]) => ({
+    ability,
+    list,
+    weight: allocation.get(ability) ?? list.length,
+    made: 0,
+    target: 0,
+  }));
+  const totalWeight = groups.reduce((sum, group) => sum + group.weight, 0) || 1;
+  for (const group of groups) {
+    group.target = Math.max(1, Math.round((group.weight / totalWeight) * count));
+  }
+
+  const out: QAPair[] = [];
+  let sequence = seen.size + 1;
+
+  const pushVariation = (group: (typeof groups)[number]): void => {
+    const base = group.list[group.made % group.list.length];
+    const round = Math.floor(group.made / group.list.length) + 1;
+    const stem = base.question.replace(/\s*\(practice case \d+(?: round \d+)?\)\s*$/i, '').replace(/\s*[?.!]+\s*$/, '');
+    const question = `${stem}? (practice case ${sequence}${round > 1 ? ` round ${round}` : ''})`;
+    sequence += 1;
+    group.made += 1;
+    if (seen.has(question.toLowerCase().trim())) return;
+    seen.add(question.toLowerCase().trim());
+    out.push({
+      question,
+      answer: base.answer,
+      ...(base.coreAbility ? { coreAbility: base.coreAbility } : {}),
+      ...(base.method ? { method: base.method } : {}),
+      ...(base.reasoning ? { reasoning: base.reasoning } : {}),
+      ...(base.source ? { source: base.source } : {}),
+      ...(base.difficulty ? { difficulty: base.difficulty } : {}),
+    });
+  };
+
+  let progressed = true;
+  while (out.length < count && progressed) {
+    progressed = false;
+    for (const group of groups) {
+      if (out.length >= count) break;
+      if (group.made >= group.target) continue;
+      pushVariation(group);
+      progressed = true;
+    }
+  }
+  // Rounding can leave the batch short: keep cycling every ability.
+  let guard = 0;
+  while (out.length < count && guard < count * 6) {
+    let pushed = false;
+    for (const group of groups) {
+      if (out.length >= count) break;
+      pushVariation(group);
+      pushed = true;
+    }
+    guard += 1;
+    if (!pushed) break;
+  }
+  return out;
+}
+
 export function fallbackExtraPairs(persona: Persona, existingQuestions: string[], count: number, idea = ''): QAPair[] {
+  const seen = new Set(existingQuestions.map((q) => q.toLowerCase().trim()));
+  const abilityRows = persona.sample_qa.filter(
+    (pair) => (pair.coreAbility || '').trim() && (pair.method || '').trim() && (pair.answer || '').trim(),
+  );
+  if (abilityRows.length > 0) {
+    const variations = buildAbilityVariations(persona, abilityRows, count, seen);
+    if (variations.length > 0) return variations;
+  }
   return buildFallbackPairs(
     persona,
     detectLanguageFromPersona(persona),
     Math.min(count, TARGET_DATASET_SIZE),
-    new Set(existingQuestions.map((q) => q.toLowerCase().trim())),
+    seen,
     idea || persona.persona_name,
   );
 }

@@ -17,7 +17,8 @@ import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCoun
 import { loadPack, savePack } from '@/lib/store';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
 import { CLASSIC_LABEL, formatCount, isClassicRepo } from '@/lib/repo-trust';
-import { Pack, QAPair } from '@/lib/types';
+import { Pack, QAPair, EvalResult } from '@/lib/types';
+import { curriculumSummary, reteachSummary, socraticExample } from '@/lib/adaptive';
 
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'my-ai';
@@ -48,10 +49,17 @@ export default function ResultPage() {
   const [hasShared, setHasShared] = useState(false);
   const [hasDownloaded, setHasDownloaded] = useState(false);
   const [feedback, setFeedback] = useState<'yes' | 'no' | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
+  const [isReteaching, setIsReteaching] = useState(false);
+  const [evalResult, setEvalResult] = useState<EvalResult | null>(null);
+  const [evalBefore, setEvalBefore] = useState<EvalResult | null>(null);
+  const [reteachNote, setReteachNote] = useState<string | null>(null);
   const batchesStarted = useRef(false);
 
   useEffect(() => {
-    setPack(loadPack(packId));
+    const loaded = loadPack(packId);
+    setPack(loaded);
+    if (loaded?.evalResult) setEvalResult(loaded.evalResult);
     setIsLoading(false);
   }, [packId]);
 
@@ -177,6 +185,85 @@ export default function ResultPage() {
   function updateSamples(samples: QAPair[]) {
     if (!pack) return;
     updatePack({ ...pack, samples });
+  }
+
+  async function handleTestBot() {
+    if (!pack || isTesting) return;
+    setIsTesting(true);
+    setActionError(null);
+    setReteachNote(null);
+    try {
+      const pairs = [...pack.samples, ...pack.extraPairs];
+      const response = await fetch('/api/eval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'eval', persona: pack.persona, pairs, retaught: Boolean(pack.retaught) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Eval failed');
+      const result = data.result as EvalResult;
+      setEvalResult(result);
+      const next = { ...pack, evalResult: result };
+      updatePack(next);
+    } catch (caught) {
+      setActionError((caught as Error).message);
+    } finally {
+      setIsTesting(false);
+    }
+  }
+
+  async function handleReteachWeak() {
+    if (!pack || isReteaching) return;
+    setIsReteaching(true);
+    setActionError(null);
+    try {
+      const before = evalResult || pack.evalResult || null;
+      if (before) setEvalBefore(before);
+      const pairs = [...pack.samples, ...pack.extraPairs];
+      const response = await fetch('/api/eval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reteach', persona: pack.persona, pairs }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Reteach failed');
+      const newPairs: QAPair[] = Array.isArray(data.pairs) ? data.pairs : [];
+      const weak = Array.isArray(data.weakAbilities) ? (data.weakAbilities as string[]) : [];
+
+      // Merge and re-evaluate after reteach.
+      const mergedExtra = [...pack.extraPairs, ...newPairs];
+      const mergedPairs = [...pack.samples, ...mergedExtra];
+      const evalRes = await fetch('/api/eval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'eval', persona: pack.persona, pairs: mergedPairs, retaught: true }),
+      });
+      const evalData = await evalRes.json();
+      const after = evalRes.ok ? (evalData.result as EvalResult) : null;
+      const now = new Date().toISOString();
+      const currentVersion = typeof pack.version === 'number' ? pack.version : 1;
+      const nextVersion = Math.round((currentVersion + 0.1) * 10) / 10;
+      const note = after ? reteachSummary(weak, before || undefined, after) : `Retaught ${weak.join(', ')}.`;
+      const next: Pack = {
+        ...pack,
+        extraPairs: mergedExtra,
+        version: nextVersion,
+        updatedAt: now,
+        retaught: true,
+        evalResult: after || before || undefined,
+        changelog: [...(pack.changelog || []), `v${nextVersion}: ${note}`],
+      };
+      updatePack(next);
+      if (after) {
+        setEvalResult(after);
+        if (before) setEvalBefore(before);
+      }
+      setReteachNote(note);
+    } catch (caught) {
+      setActionError((caught as Error).message);
+    } finally {
+      setIsReteaching(false);
+    }
   }
 
   async function handleDownload() {
@@ -308,6 +395,12 @@ export default function ResultPage() {
 
   const totalPairs = Math.min(pack.samples.length + pack.extraPairs.length, pack.targetCount);
   const progress = Math.min(100, Math.round((totalPairs / pack.targetCount) * 100));
+  const diagnosis = pack.persona.diagnosis;
+  const curriculum = pack.persona.curriculum;
+  const goodVsBad = pack.persona.goodVsBad || [];
+  const goodVsBadExample = goodVsBad[0];
+  const socraticRow = [...pack.samples, ...pack.extraPairs].find((pair) => pair.socratic) || (pack.samples[0] ? socraticExample(pack.samples[0]) : undefined);
+  const coachStyle = pack.persona.coachStyle || 'Adaptive, Socratic, Patient';
 
   return (
     <VStack gap={6} paddingBlock={8} paddingInline={4} maxWidth={1120} width="100%" style={{ margin: '0 auto' }}>
@@ -424,6 +517,117 @@ export default function ResultPage() {
           <Text color="secondary" type="supporting">
             Fishing Methods: {new Set([...pack.samples, ...pack.extraPairs].map((p) => ((p as any).method || '').trim().toLowerCase().slice(0, 80)).filter(Boolean)).size} | Q&As: {totalPairs} | All Q&As teach method, not just answer
           </Text>
+          <Text color="secondary" type="supporting">Coach Style: {coachStyle}</Text>
+        </VStack>
+      </Card>
+
+      {diagnosis ? (
+        <Card padding={5}>
+          <VStack gap={3}>
+            <HStack gap={2} wrap="wrap" vAlign="center">
+              <Heading level={2}>Diagnosis (step 0)</Heading>
+              <Badge variant="info" label={diagnosis.source === 'coach' ? 'Coach diagnosed' : 'Demo diagnosis'} />
+            </HStack>
+            <Text weight="semibold">{diagnosis.summary}</Text>
+            <Text color="secondary">{diagnosis.allocationSummary}</Text>
+            <HStack gap={2} wrap="wrap">
+              {diagnosis.scores.map((score) => (
+                <Badge
+                  key={score.coreAbility}
+                  variant={score.score >= 85 ? 'success' : score.score < 60 ? 'warning' : 'neutral'}
+                  label={`${score.coreAbility.replace(/^[^:]+:\s*/, '')}: ${score.correct}/${score.total} (${score.score}%)`}
+                />
+              ))}
+            </HStack>
+            <Text type="supporting" color="secondary">
+              20 diagnostic questions (5 per Core Ability, Easy/Medium/Hard mix). Weak gets 40% of Q&As, Strong gets 10%.
+            </Text>
+          </VStack>
+        </Card>
+      ) : null}
+
+      {curriculum ? (
+        <Card padding={5} variant="muted">
+          <VStack gap={3}>
+            <Heading level={2}>Curriculum (Easy → Hard)</Heading>
+            <Text weight="semibold">{curriculumSummary(curriculum)}</Text>
+            <VStack gap={1}>
+              {curriculum.lessons.map((lesson) => (
+                <Text key={lesson.lesson} color="secondary">
+                  Lesson {lesson.lesson}: {lesson.shortName} ({lesson.qnaCount} Q&As) · {lesson.difficulty}
+                </Text>
+              ))}
+            </VStack>
+            <Text type="supporting" color="secondary">
+              The dataset is ordered by this curriculum (not random): Easy first, then Medium, then Hard.
+            </Text>
+          </VStack>
+        </Card>
+      ) : null}
+
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={2}>Socratic + Good vs Bad</Heading>
+          {socraticRow ? (
+            <VStack gap={1}>
+              <Text type="supporting" color="secondary">Socratic Q&A (asks for the first step)</Text>
+              <Text weight="semibold">Q: {socraticRow.question}</Text>
+              <Text className="whitespace-pre-wrap">A: {socraticRow.answer}</Text>
+            </VStack>
+          ) : (
+            <Text color="secondary">Socratic rows appear in the generated dataset.</Text>
+          )}
+          {goodVsBadExample ? (
+            <VStack gap={1}>
+              <Divider />
+              <Text type="supporting" color="secondary">Good vs Bad (per core ability)</Text>
+              <Text weight="semibold">Q: {goodVsBadExample.question}</Text>
+              <Text className="whitespace-pre-wrap"><strong>Good:</strong> {goodVsBadExample.goodAnswer}</Text>
+              <Text className="whitespace-pre-wrap"><strong>Bad:</strong> {goodVsBadExample.badAnswer}</Text>
+              <Text color="secondary">Why bad: {goodVsBadExample.whyBad}</Text>
+            </VStack>
+          ) : null}
+          <Text type="supporting" color="secondary">
+            Quality Gate: at least 20 Socratic Q&As + 20 Good vs Bad pairs per dataset.
+          </Text>
+        </VStack>
+      </Card>
+
+      <Card padding={5} variant="muted">
+        <VStack gap={3}>
+          <HStack gap={2} hAlign="between" width="100%" wrap="wrap">
+            <Heading level={2}>Practice &amp; Feedback</Heading>
+            <HStack gap={2} wrap="wrap">
+              <Button label={isTesting ? 'Testing...' : 'Test My Bot - 50 Tasks'} variant="secondary" onClick={handleTestBot} isLoading={isTesting} />
+              <Button label={isReteaching ? 'Reteaching...' : 'Reteach Weak Abilities'} variant="primary" onClick={handleReteachWeak} isLoading={isReteaching} />
+            </HStack>
+          </HStack>
+          <Text color="secondary">
+            Run 50 tasks to score each core ability. Reteach generates 100 new Q&As only for weak abilities, merges them, and bumps the version.
+          </Text>
+          {evalResult ? (
+            <VStack gap={2}>
+              <Text weight="semibold">Score: {evalResult.overall}% ({evalResult.tasks} tasks){evalResult.retaught ? ' · after reteach' : ''}</Text>
+              <HStack gap={2} wrap="wrap">
+                {evalResult.scores.map((s) => (
+                  <Badge
+                    key={s.coreAbility}
+                    variant={s.weak ? 'warning' : 'success'}
+                    label={`${s.coreAbility.replace(/^[^:]+:\s*/, '')}: ${s.score}%${s.weak ? ' - Weak!' : ''}`}
+                  />
+                ))}
+              </HStack>
+              <Text type="supporting" color="secondary">{evalResult.summary}</Text>
+            </VStack>
+          ) : (
+            <Text type="supporting" color="secondary">No eval yet. Click “Test My Bot - 50 Tasks”.</Text>
+          )}
+          {evalBefore && evalResult && evalBefore !== evalResult ? (
+            <Text type="supporting" color="secondary">
+              Before reteach: {evalBefore.scores.map((s) => `${s.coreAbility.replace(/^[^:]+:\s*/, '')}: ${s.score}%`).join(', ')}.
+            </Text>
+          ) : null}
+          {reteachNote ? <Banner status="success" title="Reteach complete" description={reteachNote} /> : null}
         </VStack>
       </Card>
 

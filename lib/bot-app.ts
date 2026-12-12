@@ -78,13 +78,13 @@ function methodFromSamples(
 }
 
 const SHOP_TOTAL_FALLBACK = {
-  coreAbility: 'Shop-Total: Calculate order total',
+  coreAbility: 'Shop-Calculate Total: Calculate the order total',
   method:
     'FISHING METHOD: Step 1: Base price from menu. Step 2: Topping price x count. Step 3: Delivery fee. Step 4: Add all: Base + Topping*count + Delivery = Total. Show breakdown.',
 };
 
 const SHOP_PRICE_FALLBACK = {
-  coreAbility: 'Shop-Price: Look up the exact price',
+  coreAbility: 'Shop-Recall Price: Look up the exact price',
   method:
     'FISHING METHOD: Step 1: Find the exact item in the menu knowledge. Step 2: Read the price next to it. Step 3: If it says each, multiply by the quantity asked. Step 4: State the price and the fact you used.',
 };
@@ -424,7 +424,7 @@ function fractionAnswer(f){
 
 function priceItems(text){
   const items = [];
-  const re = /([A-Za-z][A-Za-z0-9 &'\/()\-]{1,48}?)[\s:=\-–—]*(?:\+)?\s*\$\s*(\d+(?:\.\d+)?)([^\n]*)/gi;
+  const re = /([A-Za-z][A-Za-z0-9 &'\/()\-]{1,48}?)[\s:=\-–—]*(?:\+)?\s*\$\s*(\d+(?:\.\d+)?)([^\n.]*)/gi;
   let match;
   while ((match = re.exec(text))) {
     const name = match[1].replace(/[\s:=\-–—+]+$/g, '').replace(/^(?:menu|price|cost|and|with|plus|for|item|items)\s+/i, '').replace(/\s+(?:price|cost)$/i, '').trim();
@@ -513,12 +513,12 @@ function findAnswer(text){
   }
   const order = solveOrder(text, DATA.knowledge);
   if (order) {
-    const picked = pickMethod(/total|order|base.*topping/i, { method:'FISHING METHOD: Step 1: Base price from menu. Step 2: Topping price x count. Step 3: Delivery fee. Step 4: Add all: Base + Topping*count + Delivery = Total. Show breakdown.', coreAbility:'Shop-Total: Calculate order total' });
+    const picked = pickMethod(/total|order|base.*topping/i, { method:'FISHING METHOD: Step 1: Base price from menu. Step 2: Topping price x count. Step 3: Delivery fee. Step 4: Add all: Base + Topping*count + Delivery = Total. Show breakdown.', coreAbility:'Shop-Calculate Total: Calculate the order total' });
     return { answer: orderAnswer(order), method:picked.method, coreAbility:picked.coreAbility };
   }
   const price = findPrice(text, DATA.knowledge);
   if (price) {
-    const picked = pickMethod(/price|menu|look up|find the exact/i, { method:'FISHING METHOD: Step 1: Find the exact item in the menu knowledge. Step 2: Read the price next to it. Step 3: If it says each, multiply by quantity. Step 4: State the price and the fact you used.', coreAbility:'Shop-Price: Look up the exact price' });
+    const picked = pickMethod(/price|menu|look up|find the exact/i, { method:'FISHING METHOD: Step 1: Find the exact item in the menu knowledge. Step 2: Read the price next to it. Step 3: If it says each, multiply by quantity. Step 4: State the price and the fact you used.', coreAbility:'Shop-Recall Price: Look up the exact price' });
     return { answer:'Step 1: Find the exact item in the menu knowledge: ' + price.name + '.\nStep 2: Read the price next to it: ' + money(price.price) + (price.each ? ' each' : '') + '.\nStep 3: No quantity was requested, so no multiplication is needed.\nAnswer: ' + money(price.price) + (price.each ? ' each' : ''), method:picked.method, coreAbility:picked.coreAbility };
   }
   let best = null, bestScore = 0;

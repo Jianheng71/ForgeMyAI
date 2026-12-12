@@ -1,8 +1,35 @@
 import { fallbackExtraPairs } from './coach';
+import {
+  abilityDifficulty,
+  applySocraticMix,
+  buildGoodVsBad,
+  collectAbilities,
+  enforceDatasetMix,
+  GENERAL_ABILITY,
+  mergeGoodVsBadRows,
+  orderPairsByCurriculum,
+  weakAbilities,
+} from './adaptive';
 import { Persona, QAPair, TARGET_DATASET_SIZE } from './types';
 
 function normalizeQuestion(question: string): string {
   return question.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Copy a row without losing the fields the v5 pipeline depends on. */
+function keepFields(pair: QAPair): QAPair {
+  return {
+    question: pair.question.trim(),
+    answer: pair.answer.trim(),
+    ...(pair.coreAbility ? { coreAbility: pair.coreAbility.trim() } : {}),
+    ...(pair.method ? { method: pair.method.trim() } : {}),
+    ...(pair.reasoning ? { reasoning: pair.reasoning.trim() } : {}),
+    ...(pair.source ? { source: pair.source.trim() } : {}),
+    ...(pair.difficulty ? { difficulty: pair.difficulty } : {}),
+    ...(pair.socratic ? { socratic: true } : {}),
+    ...(pair.goodVsBad ? { goodVsBad: true } : {}),
+    ...(pair.retaught ? { retaught: true } : {}),
+  };
 }
 
 export function dedupePairs(pairs: QAPair[]): QAPair[] {
@@ -12,21 +39,54 @@ export function dedupePairs(pairs: QAPair[]): QAPair[] {
     const key = normalizeQuestion(pair.question);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    result.push({
-      question: pair.question.trim(),
-      answer: pair.answer.trim(),
-      ...(pair.coreAbility ? { coreAbility: pair.coreAbility.trim() } : {}),
-      ...(pair.method ? { method: pair.method.trim() } : {}),
-      ...(pair.reasoning ? { reasoning: pair.reasoning.trim() } : {}),
-    });
+    result.push(keepFields(pair));
   }
   return result;
+}
+
+/** Rows with no core ability still need one for diagnosis/curriculum/eval. */
+function withCurriculumFields(pair: QAPair): QAPair {
+  const coreAbility = (pair.coreAbility || '').trim() || GENERAL_ABILITY;
+  return {
+    ...pair,
+    coreAbility,
+    difficulty: abilityDifficulty(coreAbility),
+  };
+}
+
+/**
+ * Over-target packs (a reteach just added 100 rows) must keep the rows that
+ * matter: reteach first, then contrasts, then Socratic rows, then anything
+ * belonging to a weak ability.
+ */
+function trimToTarget(pairs: QAPair[], persona: Persona, target: number): QAPair[] {
+  if (pairs.length <= target) return pairs;
+  const weak = new Set(weakAbilities(persona.diagnosis).map((ability) => ability.toLowerCase()));
+  const ranked = pairs
+    .map((pair, index) => {
+      const isWeak = weak.has((pair.coreAbility || '').trim().toLowerCase());
+      const priority =
+        (pair.retaught ? 8 : 0) +
+        (pair.goodVsBad ? 4 : 0) +
+        (pair.socratic ? 2 : 0) +
+        (isWeak ? 1 : 0);
+      return { pair, index, priority };
+    })
+    .sort((a, b) => b.priority - a.priority || a.index - b.index)
+    .slice(0, target);
+  ranked.sort((a, b) => a.index - b.index);
+  return ranked.map((entry) => entry.pair);
 }
 
 /**
  * Merge the editable samples with the background batches and guarantee exactly
  * `target` rows: short datasets are topped up from the persona's topic space,
  * long ones are trimmed. The ZIP always ships a complete training set.
+ *
+ * v5 also runs the adaptive pass over those rows: good-vs-bad contrasts are
+ * merged in, the set is ordered Easy -> Hard by the curriculum, 30% of the
+ * rows become Socratic, and the dataset-level Quality Gate minimums are
+ * enforced before the final trim.
  */
 export function finalizePairs(
   persona: Persona,
@@ -34,7 +94,7 @@ export function finalizePairs(
   extraPairs: QAPair[],
   target: number = TARGET_DATASET_SIZE,
 ): QAPair[] {
-  let pairs = dedupePairs([...samples, ...extraPairs]);
+  let pairs = dedupePairs([...samples, ...extraPairs]).map(withCurriculumFields);
 
   if (pairs.length < target) {
     const filler = fallbackExtraPairs(
@@ -42,7 +102,7 @@ export function finalizePairs(
       pairs.map((pair) => pair.question),
       target - pairs.length,
     );
-    pairs = dedupePairs([...pairs, ...filler]);
+    pairs = dedupePairs([...pairs, ...filler]).map(withCurriculumFields);
   }
 
   // Final guarantee if dedupe ate into the filler: cycle with a variation tag.
@@ -55,9 +115,30 @@ export function finalizePairs(
       ...(source.coreAbility ? { coreAbility: source.coreAbility } : {}),
       ...(source.method ? { method: source.method } : {}),
       ...(source.reasoning ? { reasoning: source.reasoning } : {}),
+      ...(source.source ? { source: source.source } : {}),
+      difficulty: source.difficulty ?? abilityDifficulty(source.coreAbility || ''),
     });
     variation += 1;
   }
+  pairs = pairs.map(withCurriculumFields);
+
+  // Good-vs-bad contrast rows (20 per core ability), same row count as before.
+  const contrasts = persona.goodVsBad && persona.goodVsBad.length > 0
+    ? persona.goodVsBad
+    : buildGoodVsBad(pairs);
+  pairs = mergeGoodVsBadRows(pairs, contrasts);
+
+  // Curriculum order: Easy -> Medium -> Hard, grouped by core ability.
+  pairs = orderPairsByCurriculum(pairs);
+
+  // 30% Socratic; the row after each one continues the same task.
+  pairs = applySocraticMix(pairs);
+
+  // Dataset-level Quality Gate: >= 20 Socratic + >= 20 Good vs Bad rows.
+  pairs = enforceDatasetMix(pairs);
+
+  // A reteach can push the pack past `target`: keep the rows that matter.
+  pairs = trimToTarget(pairs, persona, target);
 
   return pairs.slice(0, target);
 }
@@ -80,6 +161,10 @@ export function toDatasetJsonl(pairs: QAPair[], systemPrompt: string): string {
             { role: 'user', content: pair.question },
             { role: 'assistant', content: assistant },
           ],
+          difficulty: pair.difficulty ?? abilityDifficulty(pair.coreAbility || ''),
+          coreAbility: (pair.coreAbility || '').trim(),
+          socratic: Boolean(pair.socratic),
+          goodVsBad: Boolean(pair.goodVsBad),
         });
       })
       .join('\n') + '\n'
@@ -92,4 +177,9 @@ export function datasetStats(pairs: QAPair[]) {
       ? 0
       : Math.round(pairs.reduce((total, pair) => total + pair.answer.length, 0) / pairs.length);
   return { count: pairs.length, averageAnswerLength };
+}
+
+/** Abilities present in a finished dataset, in curriculum order. */
+export function datasetAbilities(pairs: QAPair[]): string[] {
+  return collectAbilities(pairs);
 }

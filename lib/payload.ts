@@ -25,7 +25,19 @@ function asQaPairs(value: unknown): QAPair[] {
       const method = typeof record.method === 'string' ? record.method.trim() : '';
       const reasoning = typeof record.reasoning === 'string' ? record.reasoning.trim() : '';
       const source = typeof record.source === 'string' ? record.source.trim() : '';
-      if (question && answer) pairs.push({ question, answer, ...(coreAbility ? { coreAbility } : {}), ...(method ? { method } : {}), ...(reasoning ? { reasoning } : {}), ...(source ? { source } : {}) });
+      const difficulty = record.difficulty === 'Easy' || record.difficulty === 'Medium' || record.difficulty === 'Hard' ? record.difficulty : undefined;
+      if (question && answer) pairs.push({
+        question,
+        answer,
+        ...(coreAbility ? { coreAbility } : {}),
+        ...(method ? { method } : {}),
+        ...(reasoning ? { reasoning } : {}),
+        ...(source ? { source } : {}),
+        ...(difficulty ? { difficulty } : {}),
+        ...(record.socratic === true ? { socratic: true } : {}),
+        ...(record.goodVsBad === true ? { goodVsBad: true } : {}),
+        ...(record.retaught === true ? { retaught: true } : {}),
+      });
     }
   }
   return pairs;
@@ -70,11 +82,81 @@ function asRepoKnowledge(value: unknown): RepoKnowledge | undefined {
   return { repos, repoText, ...(filteredRepos.length ? { filteredRepos } : {}) };
 }
 
+function asDiagnosis(value: unknown): Persona['diagnosis'] | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const r = value as Record<string, unknown>;
+  const scores = Array.isArray(r.scores)
+    ? r.scores
+        .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
+        .map((s) => ({
+          coreAbility: typeof s.coreAbility === 'string' ? s.coreAbility : '',
+          score: typeof s.score === 'number' ? s.score : 0,
+          correct: typeof s.correct === 'number' ? s.correct : 0,
+          total: typeof s.total === 'number' ? s.total : 5,
+        }))
+        .filter((s) => s.coreAbility)
+    : [];
+  const allocation = Array.isArray(r.allocation)
+    ? r.allocation
+        .filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === 'object')
+        .map((a) => ({
+          coreAbility: typeof a.coreAbility === 'string' ? a.coreAbility : '',
+          qnaCount: typeof a.qnaCount === 'number' ? a.qnaCount : 0,
+        }))
+        .filter((a) => a.coreAbility && a.qnaCount > 0)
+    : [];
+  if (scores.length === 0) return undefined;
+  return {
+    scores,
+    allocation,
+    summary: typeof r.summary === 'string' ? r.summary : '',
+    allocationSummary: typeof r.allocationSummary === 'string' ? r.allocationSummary : '',
+    questions: Array.isArray(r.questions) ? r.questions.filter((q): q is string => typeof q === 'string').slice(0, 30) : [],
+    source: r.source === 'coach' ? 'coach' : 'demo',
+  };
+}
+
+function asCurriculum(value: unknown): Persona['curriculum'] | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const r = value as Record<string, unknown>;
+  if (!Array.isArray(r.lessons)) return undefined;
+  const lessons = r.lessons
+    .filter((l): l is Record<string, unknown> => Boolean(l) && typeof l === 'object')
+    .map((l, i) => ({
+      lesson: typeof l.lesson === 'number' ? l.lesson : i + 1,
+      coreAbility: typeof l.coreAbility === 'string' ? l.coreAbility : '',
+      shortName: typeof l.shortName === 'string' ? l.shortName : '',
+      difficulty: (l.difficulty === 'Easy' || l.difficulty === 'Hard' || l.difficulty === 'Medium' ? l.difficulty : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+      qnaCount: typeof l.qnaCount === 'number' ? l.qnaCount : 0,
+    }))
+    .filter((l) => l.coreAbility);
+  return lessons.length ? { lessons } : undefined;
+}
+
+function asGoodVsBad(value: unknown): Persona['goodVsBad'] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value
+    .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object')
+    .map((v) => ({
+      coreAbility: typeof v.coreAbility === 'string' ? v.coreAbility : '',
+      question: typeof v.question === 'string' ? v.question : '',
+      goodAnswer: typeof v.goodAnswer === 'string' ? v.goodAnswer : '',
+      badAnswer: typeof v.badAnswer === 'string' ? v.badAnswer : '',
+      whyBad: typeof v.whyBad === 'string' ? v.whyBad : '',
+    }))
+    .filter((v) => v.question && v.goodAnswer && v.badAnswer);
+  return items.length ? items : undefined;
+}
+
 export function asPersona(value: unknown): Persona | null {
   if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
   if (typeof record.persona_name !== 'string' || typeof record.system_prompt !== 'string') return null;
   const repoKnowledge = asRepoKnowledge(record.repoKnowledge);
+  const diagnosis = asDiagnosis(record.diagnosis);
+  const curriculum = asCurriculum(record.curriculum);
+  const goodVsBad = asGoodVsBad(record.goodVsBad);
+  const coachStyle = typeof record.coachStyle === 'string' ? record.coachStyle.slice(0, 120) : undefined;
 
   return {
     persona_name: record.persona_name.slice(0, 120),
@@ -84,6 +166,10 @@ export function asPersona(value: unknown): Persona | null {
     topics: asStringList(record.topics),
     sample_qa: asQaPairs(record.sample_qa).slice(0, 20),
     ...(repoKnowledge ? { repoKnowledge } : {}),
+    ...(diagnosis ? { diagnosis } : {}),
+    ...(curriculum ? { curriculum } : {}),
+    ...(goodVsBad ? { goodVsBad } : {}),
+    ...(coachStyle ? { coachStyle } : {}),
   };
 }
 

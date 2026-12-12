@@ -1,5 +1,6 @@
 import { isBlacklistedRepoName } from './repo-trust';
 import { QAPair, RepoKnowledge } from './types';
+import { datasetGate } from './adaptive';
 
 export interface GateResult {
   pass: boolean;

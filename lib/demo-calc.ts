@@ -45,7 +45,7 @@ export interface OrderSolution {
 }
 
 const PRICE_RE =
-  /([A-Za-z][A-Za-z0-9 &'/()\-]{1,48}?)[\s:=\-–—]*(?:\+)?\s*\$\s*(\d+(?:\.\d+)?)([^\n]*)/gi;
+  /([A-Za-z][A-Za-z0-9 &'/()\-]{1,48}?)[\s:=\-–—]*(?:\+)?\s*\$\s*(\d+(?:\.\d+)?)([^\n.]*)/gi;
 
 function cleanItemName(value: string): string {
   return value

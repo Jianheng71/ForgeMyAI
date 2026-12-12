@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { finalizePairs, toDatasetJsonl } from './dataset';
 import { buildBotAppHtml } from './bot-app';
 import { CreateInput, Persona, QAPair, TARGET_DATASET_SIZE, modelIdFor } from './types';
+import { curriculumWeeks } from './adaptive';
 
 export interface PackPayload {
   input: CreateInput;
@@ -157,6 +158,7 @@ Built with **ForgeMyAI**. This pack contains everything you need to train and ru
 | File | What it is |
 | --- | --- |
 | \`dataset.jsonl\` | 500 Q&A training pairs, written by the Coach in your persona's style. |
+| \`curriculum.json\` | The lesson order (Easy -> Medium -> Hard) the dataset follows. |
 | \`training-config.yaml\` | The LoRA settings (r=16, alpha=32, 3 epochs, lr 2e-4, batch size 4). |
 | \`train.py\` | The Unsloth training script for **${payload.input.baseModel}**. |
 | \`colab-notebook.ipynb\` | A one-click notebook: install, train, export GGUF, download. |
@@ -234,13 +236,20 @@ export function buildNotebook(payload: PackPayload): string {
   return JSON.stringify(notebook, null, 2);
 }
 
+function buildCurriculumJson(payload: PackPayload, pairs: QAPair[]): string {
+  const weeks = curriculumWeeks(payload.persona.curriculum, pairs);
+  return JSON.stringify(weeks, null, 2) + '\n';
+}
+
 export async function buildZip(payload: PackPayload): Promise<Buffer> {
   const pairs = buildDataset(payload);
   const jsonl = toDatasetJsonl(pairs, payload.persona.system_prompt);
+  const curriculum = buildCurriculumJson(payload, pairs);
 
   const zip = new JSZip();
   zip.file('bot-app.html', buildBotAppHtml(payload));
   zip.file('dataset.jsonl', jsonl);
+  zip.file('curriculum.json', curriculum);
   zip.file('training-config.yaml', buildTrainingConfig(payload));
   zip.file('train.py', renderTrainPy(payload));
   zip.file('colab-notebook.ipynb', buildNotebook(payload));
