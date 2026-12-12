@@ -36,6 +36,8 @@ export interface RepoInfo {
   forks?: number;
   /** Last push date from GitHub (ISO string). */
   pushedAt?: string;
+  /** PRO trust score 0-100 (computed during search). */
+  trustScore?: number;
 }
 
 /** Repo docs actually pulled for this pack. */

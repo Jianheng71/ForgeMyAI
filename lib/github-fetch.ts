@@ -148,6 +148,9 @@ export function asRepoInfoList(value: unknown): RepoInfo[] {
         ? { forks: Math.max(0, record.forks) }
         : {}),
       ...(typeof record.pushedAt === 'string' ? { pushedAt: record.pushedAt.slice(0, 40) } : {}),
+      ...(typeof record.trustScore === 'number' && Number.isFinite(record.trustScore)
+        ? { trustScore: Math.max(0, Math.min(100, Math.round(record.trustScore))) }
+        : {}),
     });
   }
   return repos;

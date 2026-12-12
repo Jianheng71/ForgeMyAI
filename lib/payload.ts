@@ -54,6 +54,9 @@ function asRepoKnowledge(value: unknown): RepoKnowledge | undefined {
         ? { forks: Math.max(0, item.forks) }
         : {}),
       ...(typeof item.pushedAt === 'string' ? { pushedAt: item.pushedAt.slice(0, 40) } : {}),
+      ...(typeof item.trustScore === 'number' && Number.isFinite(item.trustScore)
+        ? { trustScore: Math.max(0, Math.min(100, Math.round(item.trustScore))) }
+        : {}),
     }))
     .filter((repo) => repo.name);
   const repoText = typeof record.repoText === 'string' ? record.repoText.slice(0, 20000) : '';

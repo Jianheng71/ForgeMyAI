@@ -18,6 +18,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { KeyBanner } from '@/components/KeyBanner';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
 import { makePackId, savePack } from '@/lib/store';
+import { isClassicRepo } from '@/lib/repo-trust';
 import { BaseModel, Language, Pack, Personality, RepoInfo } from '@/lib/types';
 
 const BASE_MODEL_OPTIONS = [
@@ -105,7 +106,7 @@ export default function CreatePage() {
   const [knowledgeHint, setKnowledgeHint] = useState('Paste the boring text you repeat: menu, FAQs, email template, notes.');
   const [mode, setMode] = useState<'free' | 'pro'>('free');
   const [repos, setRepos] = useState<RepoInfo[]>([]);
-  const [filteredRepos, setFilteredRepos] = useState<{ name: string; reason: string }[]>([]);
+  const [filteredRepos, setFilteredRepos] = useState<{ name: string; score?: number; reason: string }[]>([]);
   const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
   const [repoKeywords, setRepoKeywords] = useState<string[]>([]);
   const [repoMessage, setRepoMessage] = useState('');
@@ -168,10 +169,15 @@ export default function CreatePage() {
       const rawFiltered: unknown[] = Array.isArray(data.filtered) ? data.filtered : [];
       setFilteredRepos(
         rawFiltered
-          .filter((item): item is { name: string; reason?: string } =>
-            Boolean(item) && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string',
+          .filter(
+            (item): item is { name: string; score?: number; reason?: string } =>
+              Boolean(item) && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string',
           )
-          .map((item) => ({ name: item.name, reason: item.reason || 'untrusted' })),
+          .map((item) => ({
+            name: item.name,
+            score: typeof item.score === 'number' ? item.score : undefined,
+            reason: item.reason || 'untrusted',
+          })),
       );
       setRepoKeywords(Array.isArray(data.keywords) ? data.keywords : []);
       setRepoFallback(Boolean(data.fallback));
@@ -321,7 +327,10 @@ export default function CreatePage() {
                   ) : null}
                   {filteredRepos.length > 0 ? (
                     <Text color="secondary" type="supporting">
-                      Spam filtered out: {filteredRepos.map((repo) => repo.name).join(', ')}
+                      Filtered:{' '}
+                      {filteredRepos
+                        .map((repo) => `${repo.name}${repo.score !== undefined ? ` ${repo.score}` : ''}`)
+                        .join(', ')}
                     </Text>
                   ) : null}
                   {repos.length > 0 ? (
@@ -338,6 +347,10 @@ export default function CreatePage() {
                             <VStack gap={1} width="100%">
                               <HStack gap={2} wrap="wrap" vAlign="center">
                                 <Text weight="semibold">{repo.name}</Text>
+                                <Badge variant="info" label={`Trust Score: ${repo.trustScore ?? '-'}`} />
+                                {isClassicRepo(repo) ? (
+                                  <Badge variant="success" label="Classic - Finished, still trusted" />
+                                ) : null}
                                 <Badge variant="neutral" label={`${formatStars(repo.stars)} stars`} />
                                 <Badge variant="neutral" label={`${formatStars(repo.forks ?? 0)} forks`} />
                                 <Badge variant="neutral" label={repo.license} />

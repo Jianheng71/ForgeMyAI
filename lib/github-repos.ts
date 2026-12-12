@@ -1,11 +1,13 @@
 import { fetchReadmeText } from './github-fetch';
-import { isBlacklistedRepoName, repoTrustScore } from './repo-trust';
+import { MIN_TRUST_SCORE, trustFailureReason, trustScore } from './repo-trust';
 import { RepoInfo } from './types';
 
 export interface FilteredRepo {
   name: string;
   stars: number;
   forks: number;
+  /** Trust score 0-100 that caused the rejection (always < 50). */
+  score: number;
   reason: string;
 }
 
@@ -23,9 +25,6 @@ export interface RepoSearchResult {
 
 const SEARCH_TTL_MS = 10 * 60 * 1000;
 const searchCache = new Map<string, { at: number; result: RepoSearchResult }>();
-
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-const MIN_README_CHARS = 2000;
 
 const DISPLAY_ALIASES: Record<string, string> = {
   // The repo moved, but "facebook/react" is still the name people know.
@@ -156,55 +155,42 @@ async function searchKeyword(keyword: string): Promise<RepoInfo[]> {
 }
 
 /**
- * Why a repo is not trustworthy, or null when it passes:
- * 1. forks > 1000 OR forks/stars > 0.05 (star farms have huge stars, tiny forks)
- * 2. pushed in the last 12 months
- * 3. README longer than 2000 chars
- * 4. has a description and a license
- * 5. name is not a known star-farming name
+ * Score every candidate 0-100 (README fetched to award the +15 README bonus).
+ * Keep when score >= 50; rank by Trust Score, not stars.
  */
-async function trustFailure(repo: RepoInfo): Promise<string | null> {
-  if (isBlacklistedRepoName(repo.name)) return 'blacklisted star-farming name';
-  const forks = repo.forks ?? 0;
-  const ratio = repo.stars > 0 ? forks / repo.stars : 0;
-  if (!(forks > 1000 || ratio > 0.05)) {
-    return `star-farmed: ${forks} forks / ${repo.stars} stars`;
-  }
-  const pushed = repo.pushedAt ? Date.parse(repo.pushedAt) : NaN;
-  if (!Number.isFinite(pushed) || Date.now() - pushed > ONE_YEAR_MS) {
-    return 'not updated in the last 12 months';
-  }
-  if (!repo.description.trim()) return 'missing description';
-  if (!repo.license || repo.license === 'No license') return 'missing license';
-  const readme = await fetchReadmeText(repo);
-  if (!readme || readme.text.trim().length <= MIN_README_CHARS) {
-    return `README missing or under ${MIN_README_CHARS} chars`;
-  }
-  return null;
-}
-
 async function filterTrustedRepos(
   candidates: RepoInfo[],
-): Promise<{ trusted: RepoInfo[]; filtered: FilteredRepo[] }> {
+): Promise<{ trusted: RepoInfo[]; filtered: FilteredRepo[]; candidates: RepoInfo[] }> {
   const checks = await Promise.all(
-    candidates.map(async (repo) => ({ repo, reason: await trustFailure(repo) })),
+    candidates.map(async (repo) => {
+      const readme = await fetchReadmeText(repo);
+      const readmeChars = readme ? readme.text.trim().length : 0;
+      const score = trustScore(repo, readmeChars);
+      return { repo: { ...repo, trustScore: score }, score, readmeChars };
+    }),
   );
-  const trusted: RepoInfo[] = [];
-  const filtered: FilteredRepo[] = [];
-  for (const check of checks) {
-    if (check.reason) {
-      filtered.push({
-        name: check.repo.name,
-        stars: check.repo.stars,
-        forks: check.repo.forks ?? 0,
-        reason: check.reason,
-      });
-    } else {
-      trusted.push(check.repo);
-    }
-  }
-  trusted.sort((a, b) => repoTrustScore(b) - repoTrustScore(a));
-  return { trusted, filtered };
+  // Attach the score to every candidate too, so the UI can show the
+  // before-filter list with Trust Scores as well as the after-filter list.
+  const candidatesWithScore = checks
+    .slice()
+    .sort((a, b) => b.repo.stars - a.repo.stars)
+    .map((check) => check.repo);
+  const trusted = checks
+    .filter((check) => check.score >= MIN_TRUST_SCORE)
+    // Trust Score first; ties break on forks (more real usage wins).
+    .sort((a, b) => b.score - a.score || (b.repo.forks ?? 0) - (a.repo.forks ?? 0))
+    .map((check) => check.repo);
+  const filtered = checks
+    .filter((check) => check.score < MIN_TRUST_SCORE)
+    .sort((a, b) => b.score - a.score)
+    .map((check) => ({
+      name: check.repo.name,
+      stars: check.repo.stars,
+      forks: check.repo.forks ?? 0,
+      score: check.score,
+      reason: trustFailureReason(check.repo, check.readmeChars),
+    }));
+  return { trusted, filtered, candidates: candidatesWithScore };
 }
 
 function fallbackResult(keywords: string[]): RepoSearchResult {
@@ -241,8 +227,8 @@ export async function searchRepos(jobText: string): Promise<RepoSearchResult> {
         if (!previous || repo.stars > previous.stars) merged.set(key, repo);
       }
     }
-    const candidates = [...merged.values()].sort((a, b) => b.stars - a.stars);
-    const { trusted, filtered } = await filterTrustedRepos(candidates);
+    const mergedList = [...merged.values()].sort((a, b) => b.stars - a.stars);
+    const { trusted, filtered, candidates } = await filterTrustedRepos(mergedList);
     const repos = trusted.slice(0, 5);
     const result: RepoSearchResult = repos.length
       ? {
@@ -251,7 +237,7 @@ export async function searchRepos(jobText: string): Promise<RepoSearchResult> {
           filtered,
           keywords: plan.keywords,
           fallback: false,
-          message: `Filtered ${filtered.length} spam repos, kept ${repos.length} trusted repos`,
+          message: `Filtered ${filtered.length} low-trust repos, kept ${repos.length} trusted repos (ranked by Trust Score)`,
         }
       : { ...fallbackResult(plan.keywords), candidates, filtered };
     searchCache.set(cacheKey, { at: Date.now(), result });

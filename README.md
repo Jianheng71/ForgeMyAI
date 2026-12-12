@@ -40,15 +40,21 @@ How PRO works:
 
 1. Type the job (for example `Make me a React expert`).
 2. PRO extracts keywords (`react`, `next.js`) and searches GitHub's public API for repos with 1000+ stars.
-3. Every result passes the **trust filter** before you see it:
-   - forks > 1000 or forks/stars > 0.05 (star farms have huge stars and tiny forks)
-   - pushed in the last 12 months
-   - README longer than 2000 chars
-   - has a description and a license
-   - name is not a known star-farming name (`rea`, `follow`, `star`, `sub`, ...)
-4. Trusted repos are ranked by **stars × forks ratio**, not stars alone. The UI reports
-   `Filtered N spam repos, kept M trusted repos`, and `/result` lists trusted repos (stars + forks)
-   next to the filtered spam names.
+3. Every result gets a **Trust Score (0-100)** instead of a hard reject, so finished books and
+   unlicensed learning repos still pass:
+   - `+30` stars > 50000
+   - `+20` forks/stars > 0.05 (star farms have huge stars and tiny forks)
+   - `+15` pushed in the last 12 months (bonus only - a finished book just misses it)
+   - `+15` README > 2000 chars
+   - `+10` description + license present (bonus only - no license is not a rejection)
+   - `+10` known org (facebook, vercel, microsoft, google, pandas-dev, scikit-learn, ...)
+   - `-50` exact blacklisted name (currently `morluto/rea` only - exact match, never a substring,
+     so `react` is never hit by `rea`)
+   - `-30` star-farming phrase in the name (`free stars`, `follow me`, `star for star`)
+4. Keep when **Trust Score >= 50**, ranked by Trust Score (ties break on forks). The UI shows
+   `Trust Score: N` per repo, a `Classic - Finished, still trusted` badge for old repos with
+   30k+ stars and 5k+ forks, and `Filtered N low-trust repos, kept M trusted repos`.
+   `/result` lists each trusted repo with stars, forks and Trust Score, next to the filtered names.
 5. You tick the repos to use. The app fetches READMEs (default branch, then main/master) plus one example file when available.
 6. The Coach teaches the Core Ability from those real docs. If a Q&A cites a filtered spam repo or invents code
    that is not in the repo, the Quality Gate fails it and regeneration runs.

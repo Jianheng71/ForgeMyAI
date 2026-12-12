@@ -1,5 +1,19 @@
 # Changelog
 
+## v4.0.2 - PRO trust scoring instead of hard reject (2026-12-12)
+
+- The PRO repo filter is now a 0-100 Trust Score, not a set of hard rejections: old finished books
+  (jakevdp/PythonDataScienceHandbook, 100-Days-Of-ML-Code) and unlicensed learning repos
+  (Asabeneh/30-Days-Of-Python) are kept when they score >= 50.
+- Score: +30 stars > 50k, +20 forks/stars > 0.05, +15 updated in 12 months (bonus),
+  +15 README > 2000 chars, +10 description + license (bonus), +10 known org,
+  -50 exact blacklist (`morluto/rea` only), -30 star-farming phrase.
+- Blacklist is an exact full-name match now - "react" is no longer hit by the "rea" substring.
+- Ranking is by Trust Score (forks break ties), not stars alone.
+- UI shows `Trust Score: N` per repo and a `Classic - Finished, still trusted` badge for repos with
+  30k+ stars, 5k+ forks that have not been pushed in 12 months.
+- Quality Gate still rejects any Q&A whose source is not in the trusted list.
+
 ## v4.0.1 - PRO repo trust filter (2026-12-11)
 
 - PRO repo search now rejects star-farmed/spam repos before showing them: forks > 1000 or forks/stars > 0.05, pushed within 12 months, README > 2000 chars, description + license present, and no blacklisted name (`rea`, `follow`, `star`, `sub`, `free stars`).

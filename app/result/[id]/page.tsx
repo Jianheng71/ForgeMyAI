@@ -16,7 +16,7 @@ import { SampleTable } from '@/components/SampleTable';
 import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCounter';
 import { loadPack, savePack } from '@/lib/store';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
-import { formatCount } from '@/lib/repo-trust';
+import { CLASSIC_LABEL, formatCount, isClassicRepo } from '@/lib/repo-trust';
 import { Pack, QAPair } from '@/lib/types';
 
 function slugify(name: string): string {
@@ -399,7 +399,12 @@ export default function ResultPage() {
             <Text color="secondary" type="supporting">
               Trusted repos:{' '}
               {pack.persona.repoKnowledge.repos
-                .map((repo) => `${repo.name} ${formatCount(repo.stars)} stars, ${formatCount(repo.forks ?? 0)} forks`)
+                .map(
+                  (repo) =>
+                    `${repo.name} ${formatCount(repo.stars)} stars, ${formatCount(repo.forks ?? 0)} forks` +
+                    (repo.trustScore !== undefined ? `, Trust Score ${repo.trustScore}` : '') +
+                    (isClassicRepo(repo) ? ` (${CLASSIC_LABEL})` : ''),
+                )
                 .join(' | ')}
               {pack.persona.repoKnowledge.filteredRepos && pack.persona.repoKnowledge.filteredRepos.length > 0
                 ? ` | Filtered spam: ${pack.persona.repoKnowledge.filteredRepos.join(', ')}`
