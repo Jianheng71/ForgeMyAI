@@ -488,6 +488,17 @@ export default function CreatePage() {
         <VStack gap={4}>
           <Card padding={5} variant="muted">
             <VStack gap={2}>
+              <Heading level={3}>How big model trains small model (5 steps)</Heading>
+              <Text>1. <strong>Big Model understands the job</strong> — reads your prompt + knowledge.</Text>
+              <Text>2. <strong>Writes the Textbook</strong> — persona, method, knowledge.</Text>
+              <Text>3. <strong>Writes 500 exercises</strong> — Q&As that follow the method (normal, Socratic, good vs bad, hard, negative).</Text>
+              <Text>4. <strong>Small model studies with LoRA</strong> — you train in Colab (free GPU).</Text>
+              <Text>5. <strong>Small model works alone offline</strong> — your bot app, no cloud.</Text>
+            </VStack>
+          </Card>
+
+          <Card padding={5} variant="muted">
+            <VStack gap={2}>
               <Heading level={3}>What this is</Heading>
               <Text>
                 <strong>Not a chatbot.</strong> A worker bot app that does one boring job you repeat.

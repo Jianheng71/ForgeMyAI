@@ -88,10 +88,18 @@ export function hasRepoGrounding(pair: QAPair, repoKnowledge?: RepoKnowledge): b
   });
 }
 
+function looksLikeGuessWithoutSteps(pair: QAPair): boolean {
+  const answer = (pair.answer || '').trim();
+  const hasSteps = /step\s*1|step\s*2|1\.|2\.|=|\n/.test(answer) || hasMethod(pair);
+  const isGuess = /^(around|about|roughly|maybe|probably|usually)\b/i.test(answer) || /around\s*\$?\d/i.test(answer);
+  return isGuess && !hasSteps;
+}
+
 export function qualityGate(pair: QAPair, repoKnowledge?: RepoKnowledge): GateResult {
   const reasons: string[] = [];
   if (!hasMethod(pair)) reasons.push('missing method/steps');
   if (!canGeneralize(pair)) reasons.push('method not generalizable');
+  if (looksLikeGuessWithoutSteps(pair)) reasons.push('guess answer without steps');
   if (repoKnowledge && repoKnowledge.repos.length > 0 && pair.source && !isTrustedRepoSource(pair.source, repoKnowledge)) {
     reasons.push('source is not a trusted repo');
   }

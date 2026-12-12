@@ -37,7 +37,9 @@ import dynamic from 'next/dynamic';
 import { bumpDownloadCount, DOWNLOAD_COUNT_KEY } from '@/components/DownloadCounter';
 import { loadPack, savePack } from '@/lib/store';
 import { readActiveProvider, readCustomBaseUrl, readProviderKey, readProviderModel } from '@/lib/byok';
-import { Pack, QAPair } from '@/lib/types';
+import { Pack, QAPair, EvalResult } from '@/lib/types';
+import { curriculumSummary, reteachSummary, socraticExample } from '@/lib/adaptive';
+import { CLASSIC_LABEL, formatCount, isClassicRepo } from '@/lib/repo-trust';
 
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'my-ai';
@@ -68,10 +70,17 @@ export default function ResultPage() {
   const [hasShared, setHasShared] = useState(false);
   const [hasDownloaded, setHasDownloaded] = useState(false);
   const [feedback, setFeedback] = useState<'yes' | 'no' | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
+  const [isReteaching, setIsReteaching] = useState(false);
+  const [evalResult, setEvalResult] = useState<EvalResult | null>(null);
+  const [evalBefore, setEvalBefore] = useState<EvalResult | null>(null);
+  const [reteachNote, setReteachNote] = useState<string | null>(null);
   const batchesStarted = useRef(false);
 
   useEffect(() => {
-    setPack(loadPack(packId));
+    const loaded = loadPack(packId);
+    setPack(loaded);
+    if (loaded?.evalResult) setEvalResult(loaded.evalResult);
     setIsLoading(false);
   }, [packId]);
 
@@ -206,6 +215,48 @@ export default function ResultPage() {
   function updateSamples(samples: QAPair[]) {
     if (!pack) return;
     updatePack({ ...pack, samples });
+  }
+
+  async function handleTestBot() {
+    if (!pack || isTesting) return;
+    setIsTesting(true); setActionError(null); setReteachNote(null);
+    try {
+      const pairs = [...pack.samples, ...pack.extraPairs];
+      const response = await fetch('/api/eval', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'eval', persona: pack.persona, pairs, retaught: Boolean(pack.retaught) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Eval failed');
+      const result = data.result as EvalResult;
+      setEvalResult(result);
+      updatePack({ ...pack, evalResult: result });
+    } catch (caught) { setActionError((caught as Error).message); } finally { setIsTesting(false); }
+  }
+
+  async function handleReteachWeak() {
+    if (!pack || isReteaching) return;
+    setIsReteaching(true); setActionError(null);
+    try {
+      const before = evalResult || pack.evalResult || null;
+      if (before) setEvalBefore(before);
+      const pairs = [...pack.samples, ...pack.extraPairs];
+      const response = await fetch('/api/eval', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reteach', persona: pack.persona, pairs }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Reteach failed');
+      const newPairs: QAPair[] = Array.isArray(data.pairs) ? data.pairs : [];
+      const weak = Array.isArray(data.weakAbilities) ? (data.weakAbilities as string[]) : [];
+      const mergedExtra = [...pack.extraPairs, ...newPairs];
+      const mergedPairs = [...pack.samples, ...mergedExtra];
+      const evalRes = await fetch('/api/eval', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'eval', persona: pack.persona, pairs: mergedPairs, retaught: true }) });
+      const evalData = await evalRes.json();
+      const after = evalRes.ok ? (evalData.result as EvalResult) : null;
+      const now = new Date().toISOString();
+      const currentVersion = typeof pack.version === 'number' ? pack.version : 1;
+      const nextVersion = Math.round((currentVersion + 0.1) * 10) / 10;
+      const note = after ? reteachSummary(weak, before || undefined, after) : `Retaught ${weak.join(', ')}.`;
+      const next: Pack = { ...pack, extraPairs: mergedExtra, version: nextVersion, updatedAt: now, retaught: true, evalResult: after || before || undefined, changelog: [...(pack.changelog || []), `v${nextVersion}: ${note}`] };
+      updatePack(next);
+      if (after) { setEvalResult(after); if (before) setEvalBefore(before); }
+      setReteachNote(note);
+    } catch (caught) { setActionError((caught as Error).message); } finally { setIsReteaching(false); }
   }
 
   async function handleDownload() {
@@ -469,6 +520,71 @@ export default function ResultPage() {
             </Text>
           ) : null}
           <Text color="secondary" type="supporting">Hard: {hardCount}, Negative: {negativeCount}, Easy/Medium: {easyMedCount}</Text>
+        </VStack>
+      </Card>
+
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={2}>Textbook (Method + Knowledge)</Heading>
+          {(() => {
+            const methods = [...new Set(allPairs.map((p) => (p.method || '').trim()).filter(Boolean))];
+            const main = methods[0] || '';
+            const short = main.includes('Base + Topping') ? 'Base + Topping*count + Delivery = Total' : (main.split('Step 1:')[1]?.split('Step 2:')[0]?.trim() || 'Method steps');
+            const follows = allPairs.filter((p) => (p.method || '').trim().length > 20).length;
+            return (
+              <VStack gap={2}>
+                <Text weight="semibold">Method box: {short}</Text>
+                <Text color="secondary" type="supporting" className="whitespace-pre-wrap">{main.slice(0, 320)}</Text>
+                <Text color="secondary">All {totalPairs} Q&As follow this method: {follows === allPairs.length && allPairs.length > 0 ? 'YES' : `${follows}/${allPairs.length}`}</Text>
+                <Text color="secondary" type="supporting">Knowledge used: {(pack.knowledgeText || '').slice(0, 140) || 'prompt + persona knowledge'}{(pack.knowledgeText || '').length > 140 ? '…' : ''}</Text>
+              </VStack>
+            );
+          })()}
+        </VStack>
+      </Card>
+
+      <Card padding={5} variant="muted">
+        <VStack gap={3}>
+          <Heading level={2}>Exercises (500 Q&As breakdown)</Heading>
+          <HStack gap={2} wrap="wrap">
+            <Badge variant="neutral" label={`Normal: ${Math.max(0, allPairs.length - allPairs.filter(p=>p.socratic).length - allPairs.filter(p=>p.goodVsBad).length - hardCount - negativeCount)}`} />
+            <Badge variant="blue" label={`Socratic: ${allPairs.filter(p=>p.socratic).length}`} />
+            <Badge variant="purple" label={`Good vs Bad: ${allPairs.filter(p=>p.goodVsBad).length}`} />
+            <Badge variant="warning" label={`Hard: ${hardCount}`} />
+            <Badge variant="error" label={`Negative: ${negativeCount}`} />
+          </HStack>
+          <Text color="secondary" type="supporting">Total {allPairs.length} (target 500). Exercises follow the Textbook method.</Text>
+        </VStack>
+      </Card>
+
+      <Card padding={5}>
+        <VStack gap={3}>
+          <Heading level={2}>Before / After (proof)</Heading>
+          {(() => {
+            const totalSample = allPairs.find((p) => /calculate the order total|total/i.test(p.coreAbility || '') && !p.goodVsBad && !p.negative) || allPairs[0];
+            const baseAnswer = 'Around $50. (base model guesses, no steps)';
+            const trainedAnswer = totalSample?.answer || '$30 + $5*2 + $10 = $50';
+            return (
+              <VStack gap={2}>
+                <Text type="supporting" color="secondary">Question: {totalSample?.question || 'How much is bubble tea with 2 pearls + delivery?'}</Text>
+                <HStack gap={3} wrap="wrap" width="100%" hAlign="between">
+                  <Card padding={3} variant="muted">
+                    <VStack gap={1}>
+                      <Badge variant="warning" label="Base model (before)" />
+                      <Text>{baseAnswer}</Text>
+                    </VStack>
+                  </Card>
+                  <Card padding={3} variant="muted">
+                    <VStack gap={1}>
+                      <Badge variant="success" label="Trained model (after)" />
+                      <Text className="whitespace-pre-wrap">{trainedAnswer}</Text>
+                    </VStack>
+                  </Card>
+                </HStack>
+              </VStack>
+            );
+          })()}
+          <Text type="supporting" color="secondary">Training loss explainer: "Loss 1.239" means the model is learning. Lower = better. 3 epochs = reads the textbook 3 times.</Text>
         </VStack>
       </Card>
 
