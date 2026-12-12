@@ -5,6 +5,7 @@ import { finalizePairs, toDatasetJsonl } from './dataset';
 import { buildBotAppHtml } from './bot-app';
 import { CreateInput, Persona, QAPair, TARGET_DATASET_SIZE, modelIdFor } from './types';
 import { curriculumWeeks } from './adaptive';
+import { trainingConfigFor } from './training-config';
 
 export interface PackPayload {
   input: CreateInput;
@@ -45,10 +46,29 @@ function templateValues(payload: PackPayload): Record<string, string> {
 }
 
 export function renderTrainPy(payload: PackPayload): string {
-  return render(readTemplate('train.py'), templateValues(payload));
+  const cfg = payload.persona.trainingConfig || trainingConfigFor(payload.input);
+  let out = render(readTemplate('train.py'), templateValues(payload));
+  // Apply smart config (template defaults are r=16/alpha=32/epochs=3/lr=2e-4/batch=4).
+  out = out.replace(/r=16,/, `r=${cfg.lora.r},`);
+  out = out.replace(/lora_alpha=32,/, `lora_alpha=${cfg.lora.alpha},`);
+  out = out.replace(/lora_dropout=0.0,/, `lora_dropout=${cfg.lora.dropout},`);
+  out = out.replace(/per_device_train_batch_size=4,/, `per_device_train_batch_size=${cfg.training.batchSize},`);
+  out = out.replace(/gradient_accumulation_steps=4,/, `gradient_accumulation_steps=${cfg.training.gradientAccumulationSteps},`);
+  out = out.replace(/num_train_epochs=3,/, `num_train_epochs=${cfg.training.epochs},`);
+  out = out.replace(/learning_rate=2e-4,/, `learning_rate=${Number(cfg.training.learningRate)},`);
+  out = out.replace(
+    /# 4\. Train: 3 epochs, lr 2e-4, batch size 4 \(matches training-config\.yaml\)\./,
+    `# 4. Train: ${cfg.training.epochs} epochs, lr ${cfg.training.learningRate}, batch size ${cfg.training.batchSize} (matches training-config.yaml).`,
+  );
+  out = out.replace(
+    /# 2\. Attach a LoRA adapter: r=16, alpha=32 \(matches training-config\.yaml\)\./,
+    `# 2. Attach a LoRA adapter: r=${cfg.lora.r}, alpha=${cfg.lora.alpha} (matches training-config.yaml).`,
+  );
+  return out;
 }
 
 export function buildTrainingConfig(payload: PackPayload): string {
+  const cfg = payload.persona.trainingConfig || trainingConfigFor(payload.input);
   return [
     '# ForgeMyAI LoRA training config - consumed by train.py',
     `base_model: ${modelIdFor(payload.input.baseModel)}`,
@@ -56,18 +76,22 @@ export function buildTrainingConfig(payload: PackPayload): string {
     `persona: ${JSON.stringify(payload.persona.persona_name)}`,
     `dataset: dataset.jsonl`,
     `dataset_size: ${TARGET_DATASET_SIZE}`,
+    `job_difficulty: ${cfg.difficulty}`,
+    `recommended_model: ${cfg.recommendedModel}`,
+    `recommendation_reason: ${JSON.stringify(cfg.modelReason)}`,
+    `coach_reason: ${JSON.stringify(cfg.reason)}`,
     '',
     'lora:',
-    '  r: 16',
-    '  alpha: 32',
-    '  dropout: 0.0',
+    `  r: ${cfg.lora.r}`,
+    `  alpha: ${cfg.lora.alpha}`,
+    `  dropout: ${cfg.lora.dropout}`,
     '  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]',
     '',
     'training:',
-    '  epochs: 3',
-    '  learning_rate: 2.0e-4',
-    '  batch_size: 4',
-    '  gradient_accumulation_steps: 4',
+    `  epochs: ${cfg.training.epochs}`,
+    `  learning_rate: ${cfg.training.learningRate}`,
+    `  batch_size: ${cfg.training.batchSize}`,
+    `  gradient_accumulation_steps: ${cfg.training.gradientAccumulationSteps}`,
     '  max_seq_length: 2048',
     '  warmup_steps: 5',
     '  optimizer: adamw_8bit',

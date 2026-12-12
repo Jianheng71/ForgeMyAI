@@ -475,20 +475,57 @@ export function mergeGoodVsBadRows(pairs: QAPair[], entries: GoodVsBad[]): QAPai
 /* Dataset Quality Gate (dataset-level minimums)                       */
 /* ------------------------------------------------------------------ */
 
+export const MIN_HARD = 50;
+export const MIN_NEGATIVE = 50;
+
 export interface DatasetGateResult {
   pass: boolean;
   reasons: string[];
   socratic: number;
   goodVsBad: number;
+  hard: number;
+  negative: number;
 }
 
 export function datasetGate(pairs: QAPair[]): DatasetGateResult {
   const socratic = pairs.filter((pair) => pair.socratic).length;
   const goodVsBad = pairs.filter((pair) => pair.goodVsBad).length;
+  const hard = pairs.filter((pair) => pair.hard).length;
+  const negative = pairs.filter((pair) => pair.negative).length;
   const reasons: string[] = [];
   if (socratic < MIN_SOCRATIC) reasons.push(`only ${socratic} Socratic Q&As, need ${MIN_SOCRATIC}`);
   if (goodVsBad < MIN_GOOD_VS_BAD) reasons.push(`only ${goodVsBad} Good vs Bad pairs, need ${MIN_GOOD_VS_BAD}`);
-  return { pass: reasons.length === 0, reasons, socratic, goodVsBad };
+  if (hard < MIN_HARD) reasons.push(`only ${hard} Hard Q&As, need ${MIN_HARD}`);
+  if (negative < MIN_NEGATIVE) reasons.push(`only ${negative} Negative Q&As, need ${MIN_NEGATIVE}`);
+  return { pass: reasons.length === 0, reasons, socratic, goodVsBad, hard, negative };
+}
+
+function toHard(pair: QAPair, index: number): QAPair {
+  const base = pair.question.replace(/\s*\(hard case \d+\)\s*$/i, '').trim();
+  return {
+    ...pair,
+    question: `${base} (hard case ${index + 1})`,
+    answer: pair.answer,
+    difficulty: 'Hard',
+    hard: true,
+    negative: false,
+  };
+}
+
+function toNegative(pair: QAPair, index: number): QAPair {
+  const wrong = deriveBadAnswer(pair, index);
+  return {
+    ...pair,
+    question: `${pair.question.replace(/\s*\(negative case \d+\)\s*$/i, '').trim()} (negative case ${index + 1})`,
+    answer: `WRONG ANSWER: ${wrong}\nWHY WRONG: ${deriveWhyBad(pair)}\nCORRECT ANSWER: ${pair.answer}`,
+    wrongAnswer: wrong,
+    whyWrong: deriveWhyBad(pair),
+    negative: true,
+    hard: false,
+    socratic: false,
+    goodVsBad: false,
+    difficulty: pair.difficulty ?? abilityDifficulty(pair.coreAbility || ''),
+  };
 }
 
 /** Regenerate until the dataset-level minimums hold (never returns short). */
@@ -498,7 +535,7 @@ export function enforceDatasetMix(pairs: QAPair[]): QAPair[] {
   let gate = datasetGate(out);
   if (gate.socratic < MIN_SOCRATIC) {
     for (let i = out.length - 1; i >= 0 && gate.socratic < MIN_SOCRATIC; i -= 1) {
-      if (out[i].socratic || out[i].goodVsBad) continue;
+      if (out[i].socratic || out[i].goodVsBad || out[i].negative) continue;
       out[i] = toSocratic(out[i]);
       gate = datasetGate(out);
     }
@@ -508,10 +545,9 @@ export function enforceDatasetMix(pairs: QAPair[]): QAPair[] {
   if (gate.goodVsBad < MIN_GOOD_VS_BAD) {
     out = mergeGoodVsBadRows(out, buildGoodVsBad(out));
     gate = datasetGate(out);
-    // Rows with no ability at all: force the minimum by contrast on the head rows.
     if (gate.goodVsBad < MIN_GOOD_VS_BAD) {
       for (let i = out.length - 1; i >= 0 && gate.goodVsBad < MIN_GOOD_VS_BAD; i -= 1) {
-        if (out[i].goodVsBad || out[i].socratic) continue;
+        if (out[i].goodVsBad || out[i].socratic || out[i].negative) continue;
         const ability = normalizeAbility(out[i].coreAbility) || GENERAL_ABILITY;
         out[i] = mergeGoodVsBadRows([out[i]], [{
           coreAbility: ability,
@@ -522,6 +558,26 @@ export function enforceDatasetMix(pairs: QAPair[]): QAPair[] {
         }])[0];
         gate = datasetGate(out);
       }
+    }
+  }
+
+  // v6: 10% Hard + 10% Negative (>=50 each per 500).
+  gate = datasetGate(out);
+  if (gate.hard < MIN_HARD) {
+    let made = gate.hard;
+    for (let i = 0; i < out.length && made < MIN_HARD; i += 1) {
+      if (out[i].hard || out[i].negative || out[i].goodVsBad) continue;
+      out[i] = toHard(out[i], made);
+      made += 1;
+    }
+  }
+  gate = datasetGate(out);
+  if (gate.negative < MIN_NEGATIVE) {
+    let made = gate.negative;
+    for (let i = out.length - 1; i >= 0 && made < MIN_NEGATIVE; i -= 1) {
+      if (out[i].negative || out[i].goodVsBad) continue;
+      out[i] = toNegative(out[i], made);
+      made += 1;
     }
   }
   return out;

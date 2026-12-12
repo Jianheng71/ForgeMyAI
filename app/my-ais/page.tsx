@@ -148,6 +148,7 @@ export default function MyAIsPage() {
                   <Badge variant="neutral" label={pack.input.language} />
                   <Badge variant="neutral" label={`${qas} Q&As`} />
                   <Badge variant={pack.demoMode ? 'warning' : 'success'} label={pack.demoMode ? 'Demo' : 'Real'} />
+                  <Badge variant="info" label={pack.trainStatus || 'Not Trained'} />
                 </HStack>
                 <Text color="secondary" type="supporting">
                   Created {new Date(pack.createdAt).toLocaleString()} {pack.updatedAt ? `· Updated ${new Date(pack.updatedAt).toLocaleString()}` : ''}
@@ -155,6 +156,7 @@ export default function MyAIsPage() {
                 <HStack gap={2} wrap="wrap">
                   <Button label="Chat" variant="secondary" size="sm" href={`/result/${pack.id}`} />
                   <Button label="Update" variant="secondary" size="sm" href={`/update?id=${pack.id}`} />
+                  <Button label="Upload Test Results" variant="secondary" size="sm" href={`/retrain?id=${pack.id}`} />
                   <Button label="Duplicate" variant="secondary" size="sm" onClick={() => onDuplicate(pack)} />
                   <Button label="Share" variant="secondary" size="sm" onClick={() => onShare(pack)} />
                   <Button label={busyId === pack.id ? 'Zipping...' : 'Download ZIP'} variant="primary" size="sm" onClick={() => onDownload(pack)} isDisabled={busyId === pack.id} />

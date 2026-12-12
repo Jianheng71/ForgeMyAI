@@ -17,16 +17,13 @@ import {
 } from './providers';
 import {
   COACH_STYLE,
-  allocateQna,
-  allocationSummary,
   applySocraticMix,
   buildCurriculum,
-  buildDiagnosisQuestions,
   buildGoodVsBad,
   collectAbilities,
-  diagnosisSummary,
   simulateDiagnosis,
 } from './adaptive';
+import { trainingConfigFor } from './training-config';
 import { detectDemoDomain, DEMO_SAMPLES, buildGenericDemoPairs } from './demo-samples';
 import { demoAnswer } from './bot-app';
 import {
@@ -1442,7 +1439,7 @@ function jobBlock(job?: string): string {
   ].join('\n');
 }
 
-function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo'): Persona {
+function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo', input?: CreateInput): Persona {
   const abilities = collectAbilities(persona.sample_qa);
   const diagnosis = simulateDiagnosis(persona.sample_qa);
   // Real-mode hook: we keep a deterministic diagnosis when the Coach call is not
@@ -1459,6 +1456,7 @@ function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo')
   const rules = persona.rules.some((r) => /patient, precise coach/i.test(r))
     ? persona.rules
     : [...persona.rules, coachRule];
+  const trainingConfig = input ? trainingConfigFor(input) : persona.trainingConfig;
   return {
     ...persona,
     rules,
@@ -1467,6 +1465,7 @@ function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo')
     curriculum,
     goodVsBad,
     coachStyle: COACH_STYLE,
+    ...(trainingConfig ? { trainingConfig } : {}),
   };
 }
 
@@ -1488,7 +1487,7 @@ export async function generatePersona(
   const repoKnowledge = options?.repoKnowledge;
   if (!resolved.apiKey) {
     const label = providerLabel(resolved.provider);
-    const persona = attachAdaptivePlan(fallbackPersona(input, knowledgeText, repoKnowledge), 'demo');
+    const persona = attachAdaptivePlan(fallbackPersona(input, knowledgeText, repoKnowledge), 'demo', input);
     return {
       value: persona,
       demoMode: true,
@@ -1519,7 +1518,7 @@ export async function generatePersona(
       );
       const normalized = normalizePersona(persona, input, knowledgeText, repoKnowledge);
       if (methodsAreDistinctAcrossJobs(normalized.sample_qa)) {
-        const plan = attachAdaptivePlan(normalized, 'coach');
+        const plan = attachAdaptivePlan(normalized, 'coach', input);
         return { value: plan, demoMode: false };
       }
       lastPersona = normalized;
@@ -1527,7 +1526,7 @@ export async function generatePersona(
     if (lastPersona) {
       // Keep the best persona but still attach an adaptive plan so the product
       // works; the method-distinctness check is a quality hint, not a hard stop.
-      const plan = attachAdaptivePlan(lastPersona, 'coach');
+      const plan = attachAdaptivePlan(lastPersona, 'coach', input);
       return { value: plan, demoMode: false };
     }
     throw new CoachGenerationError();
@@ -1535,7 +1534,7 @@ export async function generatePersona(
     if (error instanceof CoachKeyError) throw error;
     if (error instanceof CoachGenerationError) throw error;
     return {
-      value: attachAdaptivePlan(fallbackPersona(input, knowledgeText, repoKnowledge), 'demo'),
+      value: attachAdaptivePlan(fallbackPersona(input, knowledgeText, repoKnowledge), 'demo', input),
       demoMode: true,
       notice: `Coach API unavailable (${(error as Error).message}). Using the built-in sample Coach instead.`,
     };

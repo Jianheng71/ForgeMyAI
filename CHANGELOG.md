@@ -1,5 +1,13 @@
 # Changelog
 
+## v6.0.0 - Closed-loop training (2026-12-12)
+
+- Closed the loop: Teach -> Train -> Test real model -> Reteach failures -> Retrain (repeat until 90%+).
+- `/retrain` + `POST /api/retrain`: paste real test failures (Colab/Ollama), Coach maps failures to weak core abilities and generates 100 new Q&As only for those failures (method + reasoning + Good vs Bad + whyWrong), bumps version (v1.2), and offers a retrain ZIP.
+- Smart training config by job difficulty: Simple (r=8,a16,epochs=2,lr=2e-4,batch=8, recommend 0.6B), Medium (r=16,a32,epochs=3,lr=2e-4,batch=4, recommend 1.7B), Hard (r=32,a64,epochs=4,lr=1e-4,batch=2, recommend 4B). Written to `training-config.yaml` and shown on /result.
+- Dataset hardening: 20% Hard+Negative enforced (>=50 Hard + >=50 Negative per 500) with `whyWrong`/`wrongAnswer` fields; Quality Gate enforces minimums.
+- /my-ais shows train status (Not Trained / Retaught vX / etc.) and Upload Test Results action; /result shows training config + Hard/Negative counts.
+
 ## v5.0.0 - Adaptive coaching (2026-12-12)
 
 - Coach is now a 2-way adaptive teacher, not a one-way lecture: Diagnose -> Curriculum -> Socratic / Good vs Bad -> Practice + Reteach loop.

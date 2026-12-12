@@ -16,7 +16,7 @@ function normalizeQuestion(question: string): string {
   return question.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** Copy a row without losing the fields the v5 pipeline depends on. */
+/** Copy a row without losing the fields the v5/v6 pipeline depends on. */
 function keepFields(pair: QAPair): QAPair {
   return {
     question: pair.question.trim(),
@@ -29,6 +29,10 @@ function keepFields(pair: QAPair): QAPair {
     ...(pair.socratic ? { socratic: true } : {}),
     ...(pair.goodVsBad ? { goodVsBad: true } : {}),
     ...(pair.retaught ? { retaught: true } : {}),
+    ...(pair.hard ? { hard: true } : {}),
+    ...(pair.negative ? { negative: true } : {}),
+    ...(pair.wrongAnswer ? { wrongAnswer: pair.wrongAnswer } : {}),
+    ...(pair.whyWrong ? { whyWrong: pair.whyWrong } : {}),
   };
 }
 
@@ -66,7 +70,9 @@ function trimToTarget(pairs: QAPair[], persona: Persona, target: number): QAPair
     .map((pair, index) => {
       const isWeak = weak.has((pair.coreAbility || '').trim().toLowerCase());
       const priority =
-        (pair.retaught ? 8 : 0) +
+        (pair.retaught ? 16 : 0) +
+        (pair.negative ? 8 : 0) +
+        (pair.hard ? 6 : 0) +
         (pair.goodVsBad ? 4 : 0) +
         (pair.socratic ? 2 : 0) +
         (isWeak ? 1 : 0);
@@ -165,6 +171,10 @@ export function toDatasetJsonl(pairs: QAPair[], systemPrompt: string): string {
           coreAbility: (pair.coreAbility || '').trim(),
           socratic: Boolean(pair.socratic),
           goodVsBad: Boolean(pair.goodVsBad),
+          hard: Boolean(pair.hard),
+          negative: Boolean(pair.negative),
+          ...(pair.whyWrong ? { whyWrong: pair.whyWrong } : {}),
+          ...(pair.wrongAnswer ? { wrongAnswer: pair.wrongAnswer } : {}),
         });
       })
       .join('\n') + '\n'

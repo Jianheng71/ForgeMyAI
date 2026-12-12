@@ -26,6 +26,8 @@ function asQaPairs(value: unknown): QAPair[] {
       const reasoning = typeof record.reasoning === 'string' ? record.reasoning.trim() : '';
       const source = typeof record.source === 'string' ? record.source.trim() : '';
       const difficulty = record.difficulty === 'Easy' || record.difficulty === 'Medium' || record.difficulty === 'Hard' ? record.difficulty : undefined;
+      const wrongAnswer = typeof record.wrongAnswer === 'string' ? record.wrongAnswer : '';
+      const whyWrong = typeof record.whyWrong === 'string' ? record.whyWrong : '';
       if (question && answer) pairs.push({
         question,
         answer,
@@ -37,6 +39,10 @@ function asQaPairs(value: unknown): QAPair[] {
         ...(record.socratic === true ? { socratic: true } : {}),
         ...(record.goodVsBad === true ? { goodVsBad: true } : {}),
         ...(record.retaught === true ? { retaught: true } : {}),
+        ...(record.hard === true ? { hard: true } : {}),
+        ...(record.negative === true ? { negative: true } : {}),
+        ...(wrongAnswer ? { wrongAnswer } : {}),
+        ...(whyWrong ? { whyWrong } : {}),
       });
     }
   }
@@ -157,6 +163,16 @@ export function asPersona(value: unknown): Persona | null {
   const curriculum = asCurriculum(record.curriculum);
   const goodVsBad = asGoodVsBad(record.goodVsBad);
   const coachStyle = typeof record.coachStyle === 'string' ? record.coachStyle.slice(0, 120) : undefined;
+  const tc = record.trainingConfig && typeof record.trainingConfig === 'object' ? (record.trainingConfig as Record<string, unknown>) : null;
+  const trainingConfig = tc && typeof tc.difficulty === 'string' ? {
+    difficulty: (tc.difficulty === 'Simple' || tc.difficulty === 'Hard' ? tc.difficulty : 'Medium') as 'Simple'|'Medium'|'Hard',
+    reason: typeof tc.reason === 'string' ? tc.reason : '',
+    lora: { r: Number((tc.lora as any)?.r) || 16, alpha: Number((tc.lora as any)?.alpha) || 32, dropout: 0 },
+    training: { epochs: Number((tc.training as any)?.epochs) || 3, learningRate: String((tc.training as any)?.learningRate || '2e-4'), batchSize: Number((tc.training as any)?.batchSize) || 4, gradientAccumulationSteps: Number((tc.training as any)?.gradientAccumulationSteps) || 4 },
+    recommendedModel: (tc.recommendedModel === 'Qwen3-0.6B' || tc.recommendedModel === 'Qwen3-4B' ? tc.recommendedModel : 'Qwen3-1.7B') as any,
+    modelReason: typeof tc.modelReason === 'string' ? tc.modelReason : '',
+  } : undefined;
+  const negativeExamples = Array.isArray(record.negativeExamples) ? (record.negativeExamples as any[]).filter(x=>x&&typeof x.question==='string').map(x=>({coreAbility:String(x.coreAbility||''), question:String(x.question||''), wrongAnswer:String(x.wrongAnswer||''), whyWrong:String(x.whyWrong||''), correctAnswer:String(x.correctAnswer||'')})).slice(0,200) : undefined;
 
   return {
     persona_name: record.persona_name.slice(0, 120),
@@ -170,6 +186,8 @@ export function asPersona(value: unknown): Persona | null {
     ...(curriculum ? { curriculum } : {}),
     ...(goodVsBad ? { goodVsBad } : {}),
     ...(coachStyle ? { coachStyle } : {}),
+    ...(trainingConfig ? { trainingConfig } : {}),
+    ...(negativeExamples && negativeExamples.length ? { negativeExamples } : {}),
   };
 }
 

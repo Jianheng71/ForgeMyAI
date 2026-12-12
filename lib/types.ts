@@ -70,6 +70,14 @@ export interface QAPair {
   goodVsBad?: boolean;
   /** v5: written by the reteach pass (kept when the dataset is trimmed). */
   retaught?: boolean;
+  /** v6: intentionally hard/edge-case row. */
+  hard?: boolean;
+  /** v6: a negative/wrong-answer teaching row. */
+  negative?: boolean;
+  /** v6: the wrong answer (for negative rows). */
+  wrongAnswer?: string;
+  /** v6: why the wrong answer is wrong (for negative rows). */
+  whyWrong?: string;
 }
 
 /** One score from the step-0 diagnosis (0-100 plus the raw x/5 count). */
@@ -130,6 +138,35 @@ export interface EvalResult {
   summary: string;
 }
 
+/** How hard the user's job is (drives LoRA config + model recommendation). */
+export type JobDifficulty = 'Simple' | 'Medium' | 'Hard';
+
+/** Coach-picked LoRA/training config (also written to training-config.yaml). */
+export interface TrainingConfig {
+  difficulty: JobDifficulty;
+  reason: string;
+  lora: { r: number; alpha: number; dropout: number };
+  training: { epochs: number; learningRate: string; batchSize: number; gradientAccumulationSteps: number };
+  recommendedModel: BaseModel;
+  modelReason: string;
+}
+
+/** A wrong-answer teaching row: show the mistake, why it's wrong, and the correct answer. */
+export interface NegativeExample {
+  coreAbility: string;
+  question: string;
+  wrongAnswer: string;
+  whyWrong: string;
+  correctAnswer: string;
+}
+
+/** User-reported failure from a real trained-model test (Colab/Ollama). */
+export interface FailureReport {
+  question: string;
+  wrongAnswer?: string;
+  coreAbility?: string;
+}
+
 export interface MethodCard {
   coreAbility: string;
   method: string;
@@ -152,6 +189,10 @@ export interface Persona {
   goodVsBad?: GoodVsBad[];
   /** v5: "Adaptive, Socratic, Patient". */
   coachStyle?: string;
+  /** v6: Coach-picked training config for this job. */
+  trainingConfig?: TrainingConfig;
+  /** v6: negative/wrong-answer teaching rows. */
+  negativeExamples?: NegativeExample[];
 }
 
 export interface PackVersionSnapshot {
@@ -186,6 +227,10 @@ export interface Pack {
   evalResult?: EvalResult;
   /** v5: a reteach pass has been merged into this pack. */
   retaught?: boolean;
+  /** v6: real-model training/test status label shown on /my-ais. */
+  trainStatus?: 'Not Trained' | 'Trained v1' | `Tested ${number}%` | `Retaught v${string}` | `Retrained v${string} - ${number}%` | string;
+  /** v6: last real-model test score reported by the user. */
+  realTestScore?: number;
 }
 
 export const TARGET_DATASET_SIZE = 500;
