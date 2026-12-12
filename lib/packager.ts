@@ -107,7 +107,8 @@ export function buildTrainingConfig(payload: PackPayload): string {
 }
 
 export function buildModelfile(payload: PackPayload): string {
-  const safePrompt = payload.persona.system_prompt.replace(/"""/g, '" " "');
+  const calcRule = ' Calculator Tool: when you need arithmetic, output a line "CALC: <expression>" and the Bot App / Python runner will compute it exactly. Never calculate in your head for finance/math.';
+  const safePrompt = (payload.persona.system_prompt + calcRule).replace(/"""/g, '" " "');
   return render(readTemplate('Modelfile.template'), { SYSTEM_PROMPT: safePrompt });
 }
 
@@ -137,6 +138,7 @@ fi
 ollama create my-ai -f Modelfile
 
 # 4. Chat with your AI.
+# Calculator Tool: if the model outputs "CALC: <expression>", evaluate with: python -c "print(<expression>)"
 ollama run my-ai
 `;
 }
@@ -228,6 +230,10 @@ Want to rebuild it later? \`ollama create my-ai -f Modelfile\` again after chang
 - **"model.gguf is missing"** - finish the Colab notebook and move the downloaded file next to \`Modelfile\`.
 - **Training runs out of memory** - use the smaller base model, or make \`per_device_train_batch_size\` 2 in \`train.py\`.
 - **Colab says no GPU** - Runtime -> Change runtime type -> T4 GPU, then reconnect.
+
+## Calculator Tool (v7)
+
+When the model outputs \`CALC: <expression>\`, the Bot App evaluates it with a real calculator (JS). For Python/Colab testing you can do the same with \`python -c "print(<expression>)"\`. The model should never calculate in its head for finance/math.
 
 Made with ForgeMyAI. Your model, your machine, your rules.
 `;

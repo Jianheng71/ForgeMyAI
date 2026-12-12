@@ -173,6 +173,7 @@ export function asPersona(value: unknown): Persona | null {
     modelReason: typeof tc.modelReason === 'string' ? tc.modelReason : '',
   } : undefined;
   const negativeExamples = Array.isArray(record.negativeExamples) ? (record.negativeExamples as any[]).filter(x=>x&&typeof x.question==='string').map(x=>({coreAbility:String(x.coreAbility||''), question:String(x.question||''), wrongAnswer:String(x.wrongAnswer||''), whyWrong:String(x.whyWrong||''), correctAnswer:String(x.correctAnswer||'')})).slice(0,200) : undefined;
+  const complexChain = Array.isArray(record.complexChain) ? (record.complexChain as any[]).filter(x=>typeof x==='string').slice(0,10) : undefined;
 
   return {
     persona_name: record.persona_name.slice(0, 120),
@@ -188,6 +189,7 @@ export function asPersona(value: unknown): Persona | null {
     ...(coachStyle ? { coachStyle } : {}),
     ...(trainingConfig ? { trainingConfig } : {}),
     ...(negativeExamples && negativeExamples.length ? { negativeExamples } : {}),
+    ...(complexChain && complexChain.length ? { complexChain } : {}),
   };
 }
 

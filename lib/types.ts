@@ -193,6 +193,8 @@ export interface Persona {
   trainingConfig?: TrainingConfig;
   /** v6: negative/wrong-answer teaching rows. */
   negativeExamples?: NegativeExample[];
+  /** v7: for complex jobs, the step chain the Coach decomposed. */
+  complexChain?: string[];
 }
 
 export interface PackVersionSnapshot {

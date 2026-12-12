@@ -1,5 +1,13 @@
 # Changelog
 
+## v7.0.0 - Complex job engine (2026-12-12)
+
+- Complex jobs decomposed into a 4-6 step chain (e.g. Finance: List Inputs -> Formula -> Calculate Each Part (CALC) -> Verify -> Final Answer). Chain shown on /result.
+- CALC tool in Bot=App: model outputs `CALC: <expression>` and the app evaluates with a real calculator (JS); Modelfile/README/install include the rule. Finance/math demo answers show CALC steps + Verify.
+- Complex job detection (finance/NPV/IRR/loan/tax/code/contract/formula): auto-picks r=32, alpha=64, epochs=4, lr=1e-4, recommends Qwen3-4B ("0.6B will fail, use 4B"). Simple stays r=8, Medium r=16.
+- Quality Gate for complex datasets: >=100 step-by-step + >=50 Verify + >=50 CALC rows.
+- Gallery: Finance NPV Bot (Qwen3-4B) and Loan Calculator Bot (Qwen3-4B), 500-row datasets, instant ZIP.
+
 ## v6.0.0 - Closed-loop training (2026-12-12)
 
 - Closed the loop: Teach -> Train -> Test real model -> Reteach failures -> Retrain (repeat until 90%+).

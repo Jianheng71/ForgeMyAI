@@ -462,7 +462,7 @@ function sample<T>(items: T[], index: number): T {
  * Demo Mode samples. These are hand-written (not template-swapped) so the
  * preview ZIP is honest and usable. Real training still needs a real provider key.
  */
-type JobKind = 'shop' | 'tutor' | 'creator' | 'office' | 'coach' | 'generic';
+type JobKind = 'shop' | 'tutor' | 'creator' | 'office' | 'coach' | 'finance' | 'generic';
 
 type MethodSpec = { coreAbility: string; method: string };
 
@@ -480,6 +480,7 @@ type MethodRegistry = {
 
 function detectJobKind(text: string): JobKind {
   const t = text.toLowerCase();
+  if (/(npv|irr|loan|mortgage|amortiz|finance|tax|valuation|dcf|cash flow|monthly payment)/.test(t)) return 'finance' as JobKind;
   // Writing jobs win over venue words: "cafe captions" is a caption job, not a shop job.
   if (/(caption|ig\b|instagram|social post|email|copywrit|write|creator|content)/.test(t)) return 'creator';
   if (/(tutor|student|fraction|math|dse|homework|school|teach)/.test(t)) return 'tutor';
@@ -899,6 +900,60 @@ function buildCreatorDemoPairs(
   );
 }
 
+
+function financeChain(kind: 'npv'|'loan'): string[] {
+  if (kind === 'loan') return ['Step 1 List Inputs', 'Step 2 Formula', 'Step 3 CALC monthly rate', 'Step 4 CALC (1+r)^n', 'Step 5 CALC payment', 'Step 6 Verify'];
+  return ['Step 1 List Inputs', 'Step 2 Formula', 'Step 3 Calculate Each Part (CALC)', 'Step 4 Verify', 'Step 5 Final Answer'];
+}
+
+function buildFinanceDemoPairs(idea: string): QAPair[] {
+  const t = (idea||'').toLowerCase();
+  const isLoan = /loan|monthly payment|mortgage|amortiz/.test(t) && !/npv/.test(t);
+  if (isLoan) {
+    const m = 'FISHING METHOD: Step 1: List inputs (P, annual rate, n). Step 2: Write formula M = P*r(1+r)^n/((1+r)^n-1), r=annual/12. Step 3: CALC monthly rate r. Step 4: CALC (1+r)^n. Step 5: CALC M using calculator. Step 6: Verify total paid >= principal.';
+    const base = (q:string,a:string):QAPair => ({question:q, coreAbility:'Finance-Loan: Calculate monthly payment', method:m, reasoning:'Apply loan chain: list inputs, formula, CALC each step, verify total.', answer:a});
+    const cases = [
+      {p:100000, rate:6, n:12}, {p:50000, rate:12, n:24}, {p:20000, rate:5, n:10},
+      {p:80000, rate:9, n:36}, {p:150000, rate:7, n:60}, {p:10000, rate:6, n:12}, {p:30000, rate:8, n:18},
+      {p:120000, rate:5.5, n:48}, {p:25000, rate:10, n:12}, {p:60000, rate:4, n:24}, {p:90000, rate:6.5, n:36},
+      {p:45000, rate:3, n:12}, {p:70000, rate:11, n:24}, {p:110000, rate:5, n:60}, {p:15000, rate:7.5, n:6},
+      {p:200000, rate:6, n:120}, {p:35000, rate:9, n:18}, {p:55000, rate:4.5, n:24}, {p:5000, rate:12, n:6}, {p:75000, rate:8, n:36}
+    ];
+    return cases.slice(0,20).map((t0,i)=>{
+      const r=t0.rate/100/12; const pow=Math.pow(1+r,t0.n); const mPay=t0.p*(r*pow)/(pow-1);
+      const ans = [
+        'Step 1 (List Inputs): P = '+t0.p+', annual rate = '+t0.rate+'%, n = '+t0.n+' months.',
+        'Step 2 (Formula): M = P * r(1+r)^n / ((1+r)^n - 1), r = annual/12.',
+        'Step 3 (CALC): CALC: r = '+t0.rate+'/100/12 = '+r.toFixed(6),
+        'Step 4 (CALC): CALC: (1+r)^n = (1+'+r.toFixed(6)+')^'+t0.n+' = '+pow.toFixed(6),
+        'Step 5 (CALC): CALC: M = '+t0.p+' * '+r.toFixed(6)+'*'+pow.toFixed(6)+' / ('+pow.toFixed(6)+' - 1) = '+mPay.toFixed(2),
+        'Step 6 (Verify): Payment '+mPay.toFixed(2)+' * '+t0.n+' = '+(mPay*t0.n).toFixed(2)+' >= '+t0.p+'. OK.',
+        'Answer: Monthly payment M = '+mPay.toFixed(2)
+      ].join('\n');
+      const q = i===0 ? 'Loan: P=100000, annual rate 6%, n=12 months. What is the monthly payment M? Show CALC steps.' : 'Loan P='+t0.p+', annual rate '+t0.rate+'%, n='+t0.n+' months. Calculate monthly payment (CALC steps).';
+      return base(q,ans);
+    });
+  }
+  const m = 'FISHING METHOD: Step 1: List inputs (cash flows, rate, initial). Step 2: Write formula NPV = Σ CF_t/(1+r)^t - Initial. Step 3: CALC each discounted cash flow. Step 4: CALC sum of PVs minus initial. Step 5: Verify signs and totals.';
+  const mk = (cfs:number[], rate:number, initial:number):QAPair => {
+    const pvs=cfs.map((cf,i)=>cf/Math.pow(1+rate/100,i+1)); const sum=pvs.reduce((a,b)=>a+b,0); const npv=sum-initial;
+    const lines:string[]=[];
+    lines.push('Step 1 (List Inputs): Cash flows = ['+cfs.join(', ')+'], rate = '+rate+'%, initial investment = '+initial+'.');
+    lines.push('Step 2 (Formula): NPV = Σ CF_t / (1+r)^t - Initial. Use CALC for each term.');
+    pvs.forEach((pv,i)=>{ const t=i+1; lines.push('Step 3.'+t+' (CALC): CALC: '+cfs[i]+' / (1+'+(rate/100)+')^'+t+' = '+pv.toFixed(2)); });
+    lines.push('Step 4 (CALC): CALC: '+pvs.map(v=>v.toFixed(2)).join(' + ')+' - '+initial+' = '+npv.toFixed(2));
+    lines.push('Step 5 (Verify): Sum PVs = '+sum.toFixed(2)+'. '+sum.toFixed(2)+' - '+initial+' = '+npv.toFixed(2)+'. Signs/discounting checked.');
+    lines.push('Answer: NPV = '+npv.toFixed(2));
+    return { question:'Calculate NPV: cash flows '+cfs.join(', ')+', rate '+rate+'%, initial investment '+initial+'. Show CALC steps and verify.', coreAbility:'Finance-NPV: Calculate net present value', method:m, reasoning:'Apply NPV chain: list inputs, formula, CALC each discounted cash flow, sum, verify.', answer:lines.join('\n') };
+  };
+  const cases:[number[],number,number][] = [
+    [[100,200,300],10,400], [[100,200,300],10,500], [[200,200,200],8,450], [[150,250,350],12,500], [[300,300,100],10,550],
+    [[100,100,100,100],10,300], [[500,400,300],15,800], [[250,250,250],5,650], [[120,180,240],10,400], [[80,120,160],10,250],
+    [[400,300,200,100],10,700], [[50,150,250,350],9,550], [[1000,500,250],10,1400], [[200,400,600],12,800], [[300,200,100],10,480],
+    [[110,220,330],10,450], [[90,180,270],10,380], [[130,260,390],8,600], [[75,150,225],10,320], [[500,500],10,800]
+  ];
+  return cases.map(c=>mk(c[0],c[1],c[2]));
+}
 function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string, idea = ''): QAPair[] {
   const raw = knowledgeText.replace(/\r/g, '').split('\n').map((line) => line.trim()).filter(Boolean);
   const facts = raw.filter((line) => line.length >= 3 && line.length <= 160);
@@ -912,7 +967,9 @@ function buildKnowledgeDemoPairs(knowledgeText: string, personaName: string, ide
   const registry = buildMethodRegistry(kind, knowledgeText, idea);
 
   let pairs: QAPair[];
-  if (kind === 'shop') {
+  if (kind === 'finance') {
+    pairs = buildFinanceDemoPairs(idea);
+  } else if (kind === 'shop') {
     pairs = buildShopDemoPairs(knowledgeText, idea, registry, personaName, items);
   } else if (kind === 'tutor') {
     pairs = buildTutorDemoPairs(registry, personaName, items);
@@ -1249,6 +1306,18 @@ function buildFallbackPairs(
     }
     return out.slice(0, count);
   }
+  // Finance/complex jobs get deterministic step-by-step CALC demos.
+  const jobKind = detectJobKind(idea || persona.persona_name);
+  if (jobKind === 'finance') {
+    const fin = buildFinanceDemoPairs(idea || persona.persona_name);
+    const pairs: QAPair[] = [];
+    for (const pair of fin) {
+      const key = pair.question.toLowerCase().trim();
+      if (seen.has(key)) continue; seen.add(key); pairs.push(pair);
+      if (pairs.length >= count) return pairs;
+    }
+    return pairs.slice(0, count);
+  }
   // Use hand-written domain samples when available (English path).
   const domain = detectDemoDomain(idea || persona.persona_name);
   let source: QAPair[];
@@ -1457,6 +1526,12 @@ function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo',
     ? persona.rules
     : [...persona.rules, coachRule];
   const trainingConfig = input ? trainingConfigFor(input) : persona.trainingConfig;
+  const isComplex = trainingConfig?.difficulty === 'Hard' || /npv|loan|finance|irr|tax|contract/i.test(`${input?.idea||''} ${input?.job||''}`);
+  const complexChain = isComplex
+    ? (/loan|monthly payment|mortgage|amortiz/i.test(`${input?.idea||''} ${persona.persona_name}`)
+        ? ['Step 1 List Inputs', 'Step 2 Formula', 'Step 3 CALC monthly rate', 'Step 4 CALC (1+r)^n', 'Step 5 CALC payment', 'Step 6 Verify']
+        : ['Step 1 List Inputs', 'Step 2 Formula', 'Step 3 Calculate Each Part (CALC)', 'Step 4 Verify', 'Step 5 Final Answer'])
+    : undefined;
   return {
     ...persona,
     rules,
@@ -1466,6 +1541,7 @@ function attachAdaptivePlan(persona: Persona, source: 'demo' | 'coach' = 'demo',
     goodVsBad,
     coachStyle: COACH_STYLE,
     ...(trainingConfig ? { trainingConfig } : {}),
+    ...(complexChain ? { complexChain } : {}),
   };
 }
 

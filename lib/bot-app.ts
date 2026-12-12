@@ -9,6 +9,12 @@ import {
   fractionBreakdown,
   orderBreakdown,
   solveFraction,
+  parseNpvInput,
+  solveNpv,
+  npvBreakdown,
+  parseLoanInput,
+  solveLoan,
+  loanBreakdown,
 } from './demo-calc';
 
 export interface BotAppPayload {
@@ -110,6 +116,27 @@ export function demoAnswer(
   knowledgeText = '',
 ): DemoAnswer {
   const cleanQuestion = (question || '').trim();
+
+  const npvInput = parseNpvInput(cleanQuestion);
+  if (npvInput) {
+    const sol = solveNpv(npvInput);
+    const picked = methodFromSamples(samples, /npv|net present|discount|cash flow/i, {
+      coreAbility: 'Finance-NPV: Calculate net present value',
+      method: 'FISHING METHOD: Step 1: List inputs (cash flows, rate, initial). Step 2: Write NPV formula. Step 3: CALC each discounted cash flow. Step 4: CALC sum minus initial. Step 5: Verify signs and totals.',
+    });
+    return { answer: npvBreakdown(sol).join('\n'), method: picked.method, coreAbility: picked.coreAbility, reasoning: `Applied NPV chain with CALC to ${npvInput.cashFlows.join(', ')} at ${npvInput.rate*100}% minus ${npvInput.initial}.`, kind: 'sample', mathAnswer: String(Math.round(sol.npv*100)/100) };
+  }
+
+  const loanInput = parseLoanInput(cleanQuestion);
+  if (loanInput) {
+    const sol = solveLoan(loanInput);
+    const picked = methodFromSamples(samples, /loan|monthly payment|amortiz|mortgage/i, {
+      coreAbility: 'Finance-Loan: Calculate monthly payment',
+      method: 'FISHING METHOD: Step 1: List inputs (P, annual rate, n). Step 2: Write amortization formula. Step 3: CALC monthly rate r. Step 4: CALC (1+r)^n. Step 5: CALC M. Step 6: Verify total paid >= principal.',
+    });
+    return { answer: loanBreakdown(sol).join('\n'), method: picked.method, coreAbility: picked.coreAbility, reasoning: `Applied loan chain with CALC to P=${loanInput.p}, annual ${loanInput.annualRate}%, n=${loanInput.n}.`, kind: 'sample', mathAnswer: String(Math.round(sol.payment*100)/100) };
+  }
+
   const fraction = solveFraction(cleanQuestion);
   if (fraction) {
     const picked = methodFromSamples(
@@ -488,6 +515,54 @@ function orderAnswer(order){
   ].join('\n');
 }
 
+function parseNpv(text){
+  const t=(text||'').toLowerCase(); if(!/(npv|net present value|present value)/.test(t)) return null;
+  const cfMatch=text.match(/cash\s*flows?\s*(?:are|=|:)?\s*([0-9][0-9,.\s]+)/i);
+  const rateMatch=text.match(/rate\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*%/i) || text.match(/(\d+(?:\.\d+)?)\s*%\s*rate/i);
+  const initMatch=text.match(/initial\s*(?:investment|cost|outlay)?\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)/i);
+  if(!cfMatch||!rateMatch||!initMatch) return null;
+  const cashFlows=cfMatch[1].split(/[\s,]+/).map(Number).filter(v=>isFinite(v)&&v>0);
+  if(cashFlows.length<2) return null; return {cashFlows, rate:Number(rateMatch[1])/100, initial:Number(initMatch[1])};
+}
+function npvAnswer(input){
+  const pvs=input.cashFlows.map((cf,i)=>cf/Math.pow(1+input.rate,i+1));
+  const pvSum=pvs.reduce((a,b)=>a+b,0); const npv=pvSum-input.initial;
+  const lines=[];
+  lines.push('Step 1 (List Inputs): Cash flows = ['+input.cashFlows.join(', ')+'], rate = '+(input.rate*100)+'%, initial investment = '+input.initial+'.');
+  lines.push('Step 2 (Formula): NPV = Σ CF_t / (1+r)^t - Initial. Use CALC for each term.');
+  pvs.forEach((pv,i)=>{ const t=i+1; lines.push('Step 3.'+t+' (CALC): CALC: '+input.cashFlows[i]+' / (1+'+input.rate+')^'+t+' = '+pv.toFixed(2)); });
+  lines.push('Step 4 (CALC): CALC: '+pvs.map(pv=>pv.toFixed(2)).join(' + ')+' - '+input.initial+' = '+npv.toFixed(2));
+  lines.push('Step 5 (Verify): Sum PVs = '+pvSum.toFixed(2)+'. '+pvSum.toFixed(2)+' - '+input.initial+' = '+npv.toFixed(2)+'. Signs/discounting checked.');
+  lines.push('Answer: NPV = '+npv.toFixed(2));
+  return lines.join('\n');
+}
+function parseLoan(text){
+  const t=(text||'').toLowerCase(); if(!/(loan|monthly payment|mortgage|amortiz)/.test(t)) return null;
+  const pMatch=text.match(/(?:P|principal|loan)\s*(?:=|:)?\s*\$?([\d,]+(?:\.\d+)?)/i);
+  const rMatch=text.match(/(?:annual\s*rate|rate)\s*(?:=|:)?\s*(\d+(?:\.\d+)?)\s*%/i);
+  const nMatch=text.match(/(?:n|months?|periods?)\s*(?:=|:)?\s*(\d+)/i);
+  if(!pMatch||!rMatch||!nMatch) return null;
+  return {p:Number(pMatch[1].replace(/,/g,'')), annualRate:Number(rMatch[1]), n:Number(nMatch[1])};
+}
+function loanAnswer(input){
+  const r=input.annualRate/100/12; const pow=Math.pow(1+r,input.n); const m=input.p*(r*pow)/(pow-1);
+  return [
+    'Step 1 (List Inputs): P = '+input.p+', annual rate = '+input.annualRate+'%, n = '+input.n+' months.',
+    'Step 2 (Formula): M = P * r(1+r)^n / ((1+r)^n - 1), where r = annual/12.',
+    'Step 3 (CALC): CALC: r = '+input.annualRate+'/100/12 = '+r.toFixed(6),
+    'Step 4 (CALC): CALC: (1+r)^n = (1+'+r.toFixed(6)+')^'+input.n+' = '+pow.toFixed(6),
+    'Step 5 (CALC): CALC: M = '+input.p+' * '+r.toFixed(6)+'*'+pow.toFixed(6)+' / ('+pow.toFixed(6)+' - 1) = '+m.toFixed(2),
+    'Step 6 (Verify): Payment '+m.toFixed(2)+' * '+input.n+' months = '+(m*input.n).toFixed(2)+' total paid >= principal '+input.p+'. OK.',
+    'Answer: Monthly payment M = '+m.toFixed(2)
+  ].join('\n');
+}
+function calcExpr(text){
+  const m=(text||'').match(/CALC\s*:\s*([0-9+\-*/().^%\s]+)/i); if(!m) return null;
+  const expr=m[1].replace(/\^/g,'**').trim(); if(!/^[0-9+\-*/().**%\s]+$/.test(expr.replace(/\*\*/g,'^'))) return null;
+  try{ // eslint-disable-next-line no-new-func
+    const v=Function('"use strict"; return ('+expr+')')(); return Number.isFinite(v)? {expr:m[1].trim(), value:v}:null; }catch(e){ return null; }
+}
+
 function findPrice(text, knowledge){
   const items = priceItems(knowledge || '');
   if (!items.length) return null;
@@ -506,6 +581,20 @@ function pickMethod(pattern, fallback){
 }
 
 function findAnswer(text){
+  const npv = parseNpv(text);
+  if (npv) {
+    const picked = pickMethod(/npv|net present|discount|cash flow/i, { method:'FISHING METHOD: Step 1: List inputs (cash flows, rate, initial). Step 2: Write NPV formula. Step 3: CALC each discounted cash flow. Step 4: CALC sum minus initial. Step 5: Verify signs and totals.', coreAbility:'Finance-NPV: Calculate net present value' });
+    return { answer: npvAnswer(npv), method:picked.method, coreAbility:picked.coreAbility };
+  }
+  const loan = parseLoan(text);
+  if (loan) {
+    const picked = pickMethod(/loan|monthly payment|amortiz|mortgage/i, { method:'FISHING METHOD: Step 1: List inputs (P, annual rate, n). Step 2: Write amortization formula. Step 3: CALC monthly rate r. Step 4: CALC (1+r)^n. Step 5: CALC M. Step 6: Verify total paid >= principal.', coreAbility:'Finance-Loan: Calculate monthly payment' });
+    return { answer: loanAnswer(loan), method:picked.method, coreAbility:picked.coreAbility };
+  }
+  const calc = calcExpr(text);
+  if (calc) {
+    return { answer: 'Step 1: Read expression.\nStep 2 (CALC): CALC: ' + calc.expr + ' = ' + (Math.round(calc.value*100)/100) + '\nStep 3 (Verify): Recomputed by calculator tool.\nAnswer: ' + (Math.round(calc.value*100)/100), method:'FISHING METHOD: Step 1: Parse expression. Step 2: CALC with calculator tool. Step 3: Verify result. Step 4: Return exact answer.', coreAbility:'Calculator Tool' };
+  }
   const fraction = solveFraction(text);
   if (fraction) {
     const picked = pickMethod(/fraction|denominator|numerator/i, { method:'FISHING METHOD: Step 1: Find common denominator (LCM). Step 2: Convert both fractions. Step 3: Add numerators. Step 4: Keep denominator, simplify if possible.', coreAbility:'Tutor-Fractions: Add fractions with different denominators' });

@@ -485,6 +485,13 @@ export interface DatasetGateResult {
   goodVsBad: number;
   hard: number;
   negative: number;
+  stepByStep?: number;
+  verify?: number;
+  calc?: number;
+}
+
+export function isComplexDataset(pairs: QAPair[]): boolean {
+  return pairs.some((p) => /npv|irr|loan|finance|tax|contract|dcf|valuation/i.test(`${p.coreAbility||''} ${p.question||''}`) || /CALC:/i.test(p.answer||''));
 }
 
 export function datasetGate(pairs: QAPair[]): DatasetGateResult {
@@ -492,12 +499,20 @@ export function datasetGate(pairs: QAPair[]): DatasetGateResult {
   const goodVsBad = pairs.filter((pair) => pair.goodVsBad).length;
   const hard = pairs.filter((pair) => pair.hard).length;
   const negative = pairs.filter((pair) => pair.negative).length;
+  const stepByStep = pairs.filter((pair) => /Step 1/i.test(pair.answer||'') && /Step 2/i.test(pair.answer||'')).length;
+  const verify = pairs.filter((pair) => /verify/i.test(pair.answer||'')).length;
+  const calc = pairs.filter((pair) => /CALC:/i.test(pair.answer||'') || /CALC:/i.test(pair.question||'')).length;
   const reasons: string[] = [];
   if (socratic < MIN_SOCRATIC) reasons.push(`only ${socratic} Socratic Q&As, need ${MIN_SOCRATIC}`);
   if (goodVsBad < MIN_GOOD_VS_BAD) reasons.push(`only ${goodVsBad} Good vs Bad pairs, need ${MIN_GOOD_VS_BAD}`);
   if (hard < MIN_HARD) reasons.push(`only ${hard} Hard Q&As, need ${MIN_HARD}`);
   if (negative < MIN_NEGATIVE) reasons.push(`only ${negative} Negative Q&As, need ${MIN_NEGATIVE}`);
-  return { pass: reasons.length === 0, reasons, socratic, goodVsBad, hard, negative };
+  if (isComplexDataset(pairs)) {
+    if (stepByStep < 100) reasons.push(`only ${stepByStep} step-by-step rows, need 100`);
+    if (verify < 50) reasons.push(`only ${verify} Verify rows, need 50`);
+    if (calc < 50) reasons.push(`only ${calc} CALC rows, need 50`);
+  }
+  return { pass: reasons.length === 0, reasons, socratic, goodVsBad, hard, negative, stepByStep, verify, calc };
 }
 
 function toHard(pair: QAPair, index: number): QAPair {

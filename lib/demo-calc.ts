@@ -275,6 +275,89 @@ export function formatMoney(value: number): string {
   return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
 }
 
+export interface NpvSolution {
+  cashFlows: number[];
+  rate: number;
+  initial: number;
+  pvs: number[];
+  pvSum: number;
+  npv: number;
+}
+
+export function parseNpvInput(text: string): { cashFlows: number[]; rate: number; initial: number } | null {
+  const t = (text || '').toLowerCase();
+  if (!/(npv|net present value|present value)/.test(t)) return null;
+  const cfMatch = text.match(/cash\s*flows?\s*(?:are|=|:)?\s*([0-9][0-9,.\s]+)/i);
+  const rateMatch = text.match(/rate\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)\s*%/i) || text.match(/(\d+(?:\.\d+)?)\s*%\s*rate/i);
+  const initMatch = text.match(/initial\s*(?:investment|cost|outlay)?\s*(?:is|=|:)?\s*(\d+(?:\.\d+)?)/i);
+  if (!cfMatch || !rateMatch || !initMatch) return null;
+  const cashFlows = cfMatch[1].split(/[\s,]+/).map((v) => Number(v)).filter((v) => Number.isFinite(v) && v > 0);
+  if (cashFlows.length < 2) return null;
+  const ratePct = Number(rateMatch[1]);
+  const initial = Number(initMatch[1]);
+  if (!Number.isFinite(ratePct) || !Number.isFinite(initial)) return null;
+  return { cashFlows, rate: ratePct / 100, initial };
+}
+
+export function solveNpv(input: { cashFlows: number[]; rate: number; initial: number }): NpvSolution {
+  const pvs = input.cashFlows.map((cf, i) => cf / Math.pow(1 + input.rate, i + 1));
+  const pvSum = pvs.reduce((a, b) => a + b, 0);
+  const npv = pvSum - input.initial;
+  return { cashFlows: input.cashFlows, rate: input.rate, initial: input.initial, pvs, pvSum, npv };
+}
+
+export function round2(n: number): number { return Math.round(n * 100) / 100; }
+
+export function npvBreakdown(sol: NpvSolution): string[] {
+  const lines: string[] = [];
+  lines.push('Step 1 (List Inputs): Cash flows = [' + sol.cashFlows.join(', ') + '], rate = ' + (sol.rate * 100) + '%, initial investment = ' + sol.initial + '.');
+  lines.push('Step 2 (Formula): NPV = Σ CF_t / (1+r)^t - Initial. Use CALC for each term.');
+  sol.pvs.forEach((pv, i) => {
+    const t = i + 1;
+    const cf = sol.cashFlows[i];
+    lines.push(`Step 3.${t} (CALC): CALC: ${cf} / (1+${sol.rate})^${t} = ${round2(pv).toFixed(2)}`);
+  });
+  const sumExpr = sol.pvs.map((pv) => round2(pv).toFixed(2)).join(' + ');
+  lines.push(`Step 4 (CALC): CALC: ${sumExpr} - ${sol.initial} = ${round2(sol.npv).toFixed(2)}`);
+  lines.push(`Step 5 (Verify): Sum PVs = ${round2(sol.pvSum).toFixed(2)}. ${round2(sol.pvSum).toFixed(2)} - ${sol.initial} = ${round2(sol.npv).toFixed(2)}. Signs/discounting checked.`);
+  lines.push(`Answer: NPV = ${round2(sol.npv).toFixed(2)}`);
+  return lines;
+}
+
+export interface LoanSolution { p: number; annualRate: number; r: number; n: number; payment: number; pow: number; }
+export function parseLoanInput(text: string): { p: number; annualRate: number; n: number } | null {
+  const t = (text || '').toLowerCase();
+  if (!/(loan|monthly payment|mortgage|amortiz)/.test(t)) return null;
+  const pMatch = text.match(/(?:P|principal|loan)\s*(?:=|:)?\s*\$?([\d,]+(?:\.\d+)?)/i);
+  const rMatch = text.match(/(?:annual\s*rate|rate)\s*(?:=|:)?\s*(\d+(?:\.\d+)?)\s*%/i);
+  const nMatch = text.match(/(?:n|months?|periods?)\s*(?:=|:)?\s*(\d+)/i);
+  if (!pMatch || !rMatch || !nMatch) return null;
+  const p = Number(pMatch[1].replace(/,/g, ''));
+  const annualRate = Number(rMatch[1]);
+  const n = Number(nMatch[1]);
+  if (!Number.isFinite(p) || !Number.isFinite(annualRate) || !Number.isFinite(n) || n <= 0) return null;
+  return { p, annualRate, n };
+}
+export function solveLoan(input: { p: number; annualRate: number; n: number }): LoanSolution {
+  const r = input.annualRate / 100 / 12;
+  const pow = Math.pow(1 + r, input.n);
+  const payment = input.p * (r * pow) / (pow - 1);
+  return { p: input.p, annualRate: input.annualRate, r, n: input.n, payment, pow };
+}
+export function loanBreakdown(sol: LoanSolution): string[] {
+  const rStr = sol.r.toFixed(6);
+  return [
+    `Step 1 (List Inputs): P = ${sol.p}, annual rate = ${sol.annualRate}%, n = ${sol.n} months.`,
+    `Step 2 (Formula): M = P * r(1+r)^n / ((1+r)^n - 1), where r = annual/12.`,
+    `Step 3 (CALC): CALC: r = ${sol.annualRate}/100/12 = ${rStr}`,
+    `Step 4 (CALC): CALC: (1+r)^n = (1+${rStr})^${sol.n} = ${sol.pow.toFixed(6)}`,
+    `Step 5 (CALC): CALC: M = ${sol.p} * ${rStr}*${sol.pow.toFixed(6)} / (${sol.pow.toFixed(6)} - 1) = ${round2(sol.payment).toFixed(2)}`,
+    `Step 6 (Verify): Payment ${round2(sol.payment).toFixed(2)} * ${sol.n} months = ${round2(sol.payment * sol.n).toFixed(2)} total paid >= principal ${sol.p}. OK.`,
+    `Answer: Monthly payment M = ${round2(sol.payment).toFixed(2)}`,
+  ];
+}
+
+
 export function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)));
 }

@@ -10,7 +10,7 @@ import { BaseModel, CreateInput, JobDifficulty, TrainingConfig } from './types';
 
 export function detectJobDifficulty(input: Pick<CreateInput, 'idea' | 'job'>): JobDifficulty {
   const t = `${input.job || ''} ${input.idea || ''}`.toLowerCase();
-  if (/(code|coding|program|developer|react|python|javascript|typescript|sql|api|debug|algorithm|leetcode|complex reason|reasoning|math proof|engineer)/.test(t)) {
+  if (/(finance|npv|irr|loan|tax|contract|code|coding|program|developer|react|python|javascript|typescript|sql|api|debug|algorithm|leetcode|complex reason|reasoning|math proof|engineer|amortiz|valuation|dcf|balance sheet)/.test(t) || /[=^]|[0-9]+\s*[\/*+\-]\s*[0-9]+/.test(t)) {
     return 'Hard';
   }
   if (/(tutor|teach|coach|report|summar|meeting|notes|training|gym|lesson|homework|dse|math|explain|feedback|review)/.test(t)) {
@@ -33,7 +33,7 @@ export function recommendModel(difficulty: JobDifficulty): { model: BaseModel; r
     case 'Hard':
       return {
         model: 'Qwen3-4B',
-        reason: 'Hard job (coding/complex reasoning): 4B handles multi-step reasoning; 0.6B would be too weak, 1.7B borderline.',
+        reason: 'Complex job (finance/code/contract/formula): 4B handles multi-step reasoning; 0.6B will fail, 1.7B is borderline.',
       };
     case 'Medium':
     default:
@@ -60,7 +60,7 @@ export function trainingConfigFor(input: Pick<CreateInput, 'idea' | 'job'>): Tra
   if (difficulty === 'Hard') {
     return {
       difficulty,
-      reason: 'Your job is Hard (coding/complex reasoning): larger LoRA + more epochs + lower LR for stable learning.',
+      reason: 'Your job is Complex/Hard (finance/code/contract/formula): larger LoRA + more epochs + lower LR so the model learns the full chain. 0.6B will fail, use 4B.',
       lora: { r: 32, alpha: 64, dropout: 0.0 },
       training: { epochs: 4, learningRate: '1e-4', batchSize: 2, gradientAccumulationSteps: 8 },
       recommendedModel: rec.model,

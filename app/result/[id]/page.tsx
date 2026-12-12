@@ -523,6 +523,16 @@ export default function ResultPage() {
         </VStack>
       </Card>
 
+      {(pack.persona as any).complexChain ? (
+        <Card padding={5} variant="muted">
+          <VStack gap={2}>
+            <Heading level={2}>Complex Chain</Heading>
+            <Text weight="semibold">{((pack.persona as any).complexChain as string[]).join(' -> ')}</Text>
+            <Text color="secondary" type="supporting">Complex job: the model must follow this chain step by step. No jumping to the final answer.</Text>
+          </VStack>
+        </Card>
+      ) : null}
+
       <Card padding={5}>
         <VStack gap={3}>
           <Heading level={2}>Textbook (Method + Knowledge)</Heading>
